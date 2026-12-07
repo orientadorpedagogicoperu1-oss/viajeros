@@ -5,7 +5,7 @@ const cloudinary = require('cloudinary').v2;
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const JWT_SECRET = process.env.JWT_SECRET || 'viajaya_secreto_super_seguro_2026';
+const JWT_SECRET = process.env.JWT_SECRET || 'Viajeros_secreto_super_seguro_2026';
 
 // Middleware para verificar token JWT en rutas privadas
 function autenticarToken(req, res, next) {
@@ -537,7 +537,7 @@ router.post('/upload', upload.single('imagen'), async (req, res) => {
     const dataURI = `data:${req.file.mimetype};base64,${b64}`;
 
     const result = await cloudinary.uploader.upload(dataURI, {
-      folder: 'viajaya',
+      folder: 'Viajeros',
       transformation: [{ width: 800, crop: 'limit', quality: 'auto' }]
     });
 
@@ -628,7 +628,7 @@ router.post('/auth/registro-empresa', async (req, res) => {
     const existeUser = await client.query('SELECT id FROM usuarios WHERE telefono = $1', [telefono.trim()]);
     if (existeUser.rows.length > 0) {
       await client.query('ROLLBACK');
-      return res.status(400).json({ error: 'Ese número de celular ya está registrado en ViajaYa.' });
+      return res.status(400).json({ error: 'Ese número de celular ya está registrado en Viajeros.' });
     }
 
     // 1. Crear la empresa
@@ -739,7 +739,7 @@ router.post('/personal', async (req, res) => {
   try {
     const result = await pool.query(
       `INSERT INTO usuarios (empresa_id, nombre_completo, dni, telefono, licencia_conducir, foto_url, password_hash, rol)
-       VALUES ($1, $2, $3, $4, $5, $6, 'viajaya2026', $7)
+       VALUES ($1, $2, $3, $4, $5, $6, 'Viajeros2026', $7)
        ON CONFLICT (telefono) DO UPDATE SET
          empresa_id = EXCLUDED.empresa_id,
          nombre_completo = EXCLUDED.nombre_completo,
@@ -892,7 +892,7 @@ router.post('/auth/login', async (req, res) => {
     );
 
     if (result.rows.length === 0) {
-      return res.status(401).json({ error: 'Celular no registrado en ViajaYa.' });
+      return res.status(401).json({ error: 'Celular no registrado en Viajeros.' });
     }
 
     const user = result.rows[0];
@@ -914,7 +914,7 @@ router.post('/auth/login', async (req, res) => {
       empresa_id: user.empresa_id,
       rol: user.rol,
       nombre_completo: user.nombre_completo,
-      empresa_nombre: user.empresa_nombre || 'ViajaYa Central'
+      empresa_nombre: user.empresa_nombre || 'Viajeros Central'
     };
 
     const token = jwt.sign(payloadToken, JWT_SECRET, { expiresIn: '7d' });

@@ -1,5 +1,5 @@
 -- ==========================================================
--- ESQUEMA MULTI-EMPRESA (MULTI-TENANT) - VIAJAYA SAAS
+-- ESQUEMA MULTI-EMPRESA (MULTI-TENANT) - Viajeros SAAS
 -- ==========================================================
 
 CREATE TABLE IF NOT EXISTS empresas (

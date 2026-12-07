@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ViajaYa — Transporte Interprovincial en Tiempo Real</title>
+  <title>Viajeros — Transporte Interprovincial en Tiempo Real</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="/socket.io/socket.io.js"></script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
@@ -21,7 +21,7 @@
   <header class="bg-slate-900 text-white sticky top-0 z-40 shadow-md">
     <div class="max-w-4xl mx-auto px-3 py-3 flex items-center justify-between gap-2">
       <a href="/" class="flex items-center gap-2">
-        <span class="bg-emerald-500 text-slate-950 font-black px-2.5 py-1 rounded-lg text-base sm:text-lg tracking-tight">ViajaYa</span>
+        <span class="bg-emerald-500 text-slate-950 font-black px-2.5 py-1 rounded-lg text-base sm:text-lg tracking-tight">Viajeros</span>
       </a>
 
       <!-- Barra de Acceso según Sesión -->
@@ -501,12 +501,12 @@
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
             <label class="block text-xs font-bold text-slate-500 uppercase mb-1">¿De dónde sales?</label>
-            <input id="filtroOrigen" name="viajaya_origen_busqueda" autocomplete="off" type="text" placeholder="Ej. Tocache, Tarapoto..."
+            <input id="filtroOrigen" name="Viajeros_origen_busqueda" autocomplete="off" type="text" placeholder="Ej. Tocache, Tarapoto..."
               class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-emerald-600" />
           </div>
           <div>
             <label class="block text-xs font-bold text-slate-500 uppercase mb-1">¿A dónde vas?</label>
-            <input id="filtroDestino" name="viajaya_destino_busqueda" autocomplete="off" type="text" placeholder="Ej. Tarapoto, Tingo María..."
+            <input id="filtroDestino" name="Viajeros_destino_busqueda" autocomplete="off" type="text" placeholder="Ej. Tarapoto, Tingo María..."
               class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-emerald-600" />
           </div>
           <div class="flex items-end">
@@ -843,8 +843,8 @@
         }      
     });
 
-    let usuarioActual = JSON.parse(localStorage.getItem('viajaya_usuario') || 'null');
-    let tokenActual = localStorage.getItem('viajaya_token') || null;
+    let usuarioActual = JSON.parse(localStorage.getItem('Viajeros_usuario') || 'null');
+    let tokenActual = localStorage.getItem('Viajeros_token') || null;
 
     function abrirModalLogin() {
         document.getElementById('modalLogin').classList.remove('hidden');
@@ -893,8 +893,8 @@
         const data = await res.json();
         if (!res.ok) return alert(data.error || 'No se pudo registrar la empresa.');
 
-        localStorage.setItem('viajaya_token', data.token);
-        localStorage.setItem('viajaya_usuario', JSON.stringify(data.usuario));
+        localStorage.setItem('Viajeros_token', data.token);
+        localStorage.setItem('Viajeros_usuario', JSON.stringify(data.usuario));
         usuarioActual = data.usuario;
         tokenActual = data.token;
         cerrarModalLogin();
@@ -927,8 +927,8 @@
                 return;
             }
 
-            localStorage.setItem('viajaya_token', data.token);
-            localStorage.setItem('viajaya_usuario', JSON.stringify(data.usuario));
+            localStorage.setItem('Viajeros_token', data.token);
+            localStorage.setItem('Viajeros_usuario', JSON.stringify(data.usuario));
             usuarioActual = data.usuario;
             tokenActual = data.token;
             cerrarModalLogin();
@@ -940,8 +940,8 @@
     }
 
  function cerrarSesion() {
-   localStorage.removeItem('viajaya_token');
-   localStorage.removeItem('viajaya_usuario');
+   localStorage.removeItem('Viajeros_token');
+   localStorage.removeItem('Viajeros_usuario');
    usuarioActual = null;
    tokenActual = null;
    aplicarPermisosDeRol();
@@ -1745,7 +1745,7 @@
         const telLimpio = telLlenador.replace(/\D/g, '');
         const telWa = telLimpio.startsWith('51') ? telLimpio : `51${telLimpio}`;
         const msg = encodeURIComponent(
-          `Hola ${nombre}, tu reserva (${asientosTexto}) en *ViajaYa* (${data.viaje.origen} → ${data.viaje.destino}) está lista.\n\n` +
+          `Hola ${nombre}, tu reserva (${asientosTexto}) en *Viajeros* (${data.viaje.origen} → ${data.viaje.destino}) está lista.\n\n` +
           `Envíanos tu punto exacto de recojo tocando este enlace:\n${linkRecojo}`
         );
         window.open(`https://wa.me/${telWa}?text=${msg}`, '_blank');
@@ -1761,7 +1761,7 @@
         : `Asiento #${reserva.numero_asiento}`;
 
       const mensajeWa = encodeURIComponent(
-        `Hola, ya reservé mi viaje en *ViajaYa*.\n` +
+        `Hola, ya reservé mi viaje en *Viajeros*.\n` +
         `Pasajero: ${reserva.nombre_pasajero} (${asientosLabel})\n` +
         `Ruta: ${viaje.origen} → ${viaje.destino}\n` +
         `Empresa: ${viaje.empresa_nombre}\n` +
@@ -2526,7 +2526,7 @@
     window.addEventListener('DOMContentLoaded', () => {
       document.querySelectorAll('#vistaPasajero input[type="text"]').forEach((inp, idx) => {
         inp.setAttribute('autocomplete', 'off');
-        inp.setAttribute('name', `filtro_ruta_viajaya_${idx}`);
+        inp.setAttribute('name', `filtro_ruta_Viajeros_${idx}`);
         if (/^\d{7,}$/.test(inp.value.trim())) inp.value = '';
       });
     });

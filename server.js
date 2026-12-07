@@ -38,7 +38,7 @@ async function inicializarBaseDatos() {
     const schemaPath = path.join(__dirname, 'db', 'schema.sql');
     const schemaSql = fs.readFileSync(schemaPath, 'utf8');
     await pool.query(schemaSql);
-    console.log('✅ Base de datos PostgreSQL conectada y tablas de ViajaYa verificadas.');
+    console.log('✅ Base de datos PostgreSQL conectada y tablas de Viajeros verificadas.');
   } catch (error) {
     console.error('❌ Error al inicializar la base de datos:', error.message);
   }
@@ -49,7 +49,7 @@ app.get('/api/health', async (req, res) => {
   try {
     const dbCheck = await pool.query('SELECT NOW() AS hora_servidor');
     res.json({
-      sistema: 'ViajaYa SaaS',
+      sistema: 'Viajeros SaaS',
       estado: 'operativo',
       base_datos: 'conectada',
       hora_db: dbCheck.rows[0].hora_servidor,
@@ -81,7 +81,7 @@ app.set('io', io);
 app.set('pool', pool);
 app.set('io', io);
 
-// Rutas de la API ViajaYa
+// Rutas de la API Viajeros
 const apiRoutes = require('./routes/api');
 app.use('/api', apiRoutes);
 
@@ -92,6 +92,6 @@ app.get('/rastreo/:codigo', (req, res) => {
 
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, async () => {
-  console.log(`🚀 Servidor ViajaYa ejecutándose en el puerto ${PORT}`);
+  console.log(`🚀 Servidor Viajeros ejecutándose en el puerto ${PORT}`);
   await inicializarBaseDatos();
 });
