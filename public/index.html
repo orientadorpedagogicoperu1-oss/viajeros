@@ -1,0 +1,2646 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ViajaYa — Transporte Interprovincial en Tiempo Real</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="/socket.io/socket.io.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', sans-serif; background-color: #f8fafc; }
+    #mapaRastreo, #mapaConductor { height: 260px; width: 100%; border-radius: 1rem; z-index: 10; }
+    #mapaEmpresaBase { height: 220px; width: 100%; border-radius: 0.75rem; z-index: 10; }
+  </style>
+</head>
+<body class="text-slate-800 pb-20">
+
+  <!-- Barra Superior -->
+  <header class="bg-slate-900 text-white sticky top-0 z-40 shadow-md">
+    <div class="max-w-4xl mx-auto px-3 py-3 flex items-center justify-between gap-2">
+      <a href="/" class="flex items-center gap-2">
+        <span class="bg-emerald-500 text-slate-950 font-black px-2.5 py-1 rounded-lg text-base sm:text-lg tracking-tight">ViajaYa</span>
+      </a>
+
+      <!-- Barra de Acceso según Sesión -->
+        <div id="navModos" class="flex items-center gap-2">
+          <button id="btnAbrirLogin" onclick="abrirModalLogin()"
+            class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5">
+            🔐 Acceso Personal
+          </button>
+
+          <div id="barraUsuarioLogueado" class="hidden flex items-center gap-1.5 bg-slate-800 p-1 rounded-xl text-[11px]">
+            <button id="btnModoPasajero" onclick="cambiarModo('pasajero')" class="px-2.5 py-1 rounded-lg font-bold">Cartelera</button>
+            <button id="btnModoConductor" onclick="cambiarModo('conductor')" class="hidden px-2.5 py-1 rounded-lg font-bold">Conductor</button>
+            <button id="btnModoLlenador" onclick="cambiarModo('llenador')" class="hidden px-2.5 py-1 rounded-lg font-bold">Llenador</button>
+            <button id="btnModoEmpresa" onclick="cambiarModo('empresa')" class="hidden px-2.5 py-1 rounded-lg font-bold">Empresa</button>
+            <button onclick="cerrarSesion()" title="Cerrar Sesión"
+              class="ml-1 px-2 py-1 rounded-lg bg-rose-600/20 text-rose-300 hover:bg-rose-600 hover:text-white font-bold">
+              Salir
+            </button>
+          </div>
+        </div>
+  </header>
+
+  <!-- PANTALLA EXPRESS: PASAJERO CONFIRMA SU UBICACIÓN DE RECOJO DESDE WHATSAPP -->
+    <section id="vistaConfirmarRecojo" class="hidden max-w-md mx-auto px-4 pt-8">
+    <div class="bg-white rounded-3xl border border-slate-200 p-6 shadow-lg text-center space-y-4">
+    <div class="w-14 h-14 mx-auto rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center text-2xl font-black">📍</div>
+        <h1 class="text-xl font-extrabold text-slate-900">Confirma tu Punto de Recojo</h1>
+        <p id="textoInfoRecojoWa" class="text-xs text-slate-600">
+        La empresa de transporte tiene separado tu asiento. Pulsa el botón verde para enviar tu ubicación GPS exacta al conductor.
+        </p>
+        <input id="refRecojoPasajeroWa" type="text" placeholder="Referencia opcional (ej. Casa verde frente al parque)"
+        class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" />
+        <button id="btnEnviarGpsPasajeroWa" onclick="enviarMiUbicacionDeRecojo()"
+        class="w-full py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-md">
+        📍 Enviar Mi Ubicación GPS Ahora
+        </button>
+        <p id="estadoEnvioGpsWa" class="text-xs font-bold text-emerald-700 hidden"></p>
+    </div>
+    </section>
+
+  <main id="contenedorPrincipal" class="max-w-4xl mx-auto px-4 pt-5">
+
+    <!-- ========================================================== -->
+    <!-- VISTA 0: RASTREO FAMILIAR EN VIVO (ENLACE WHATSAPP)         -->
+    <!-- ========================================================== -->
+    <section id="vistaRastreoFamiliar" class="hidden space-y-4">
+      <div class="bg-slate-900 text-white rounded-2xl p-5 shadow-lg">
+        <div class="flex items-center justify-between mb-2">
+          <span class="bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-bold px-3 py-1 rounded-full">
+            Seguimiento de Viaje en Vivo
+          </span>
+          <span id="rastreoCodigoBadge" class="text-xs font-mono text-slate-400"></span>
+        </div>
+        <h1 id="rastreoRutaTitulo" class="text-xl font-extrabold mt-1"></h1>
+        <p id="rastreoEmpresaSub" class="text-xs text-slate-300"></p>
+
+        <div class="mt-4 bg-slate-800/80 rounded-xl p-3 flex items-center justify-between">
+          <div>
+            <p class="text-[11px] text-slate-400 uppercase">Pasajero a bordo</p>
+            <p id="rastreoPasajeroNombre" class="font-bold text-base text-white"></p>
+          </div>
+          <div class="text-right">
+            <span id="rastreoEstadoBadge" class="px-3 py-1 rounded-full text-xs font-extrabold uppercase"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mapa en Vivo -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="font-bold text-sm text-slate-800">Ubicación del Vehículo en Tiempo Real</h2>
+          <a id="rastreoBtnGoogleMaps" href="#" target="_blank" class="text-xs font-bold text-emerald-600 hover:underline">
+            Abrir en Google Maps &rarr;
+          </a>
+        </div>
+        <div id="mapaRastreo"></div>
+        <p id="rastreoGpsInfo" class="text-[11px] text-slate-500 mt-2"></p>
+      </div>
+
+      <!-- Ficha del Conductor y Vehículo -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 flex items-center gap-3.5">
+          <img id="rastreoConductorFoto" src="" alt="Conductor" class="w-16 h-16 rounded-full object-cover border-2 border-emerald-500 bg-slate-100" />
+          <div>
+            <span class="text-[10px] font-bold uppercase text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">Conductor Verificado</span>
+            <h3 id="rastreoConductorNombre" class="font-bold text-sm text-slate-900 mt-1"></h3>
+            <p id="rastreoConductorLicencia" class="text-xs text-slate-500"></p>
+            <p id="rastreoConductorTel" class="text-xs text-slate-600 font-semibold mt-0.5"></p>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 flex items-center gap-3.5">
+          <img id="rastreoVehiculoFoto" src="" alt="Vehículo" class="w-20 h-16 rounded-xl object-cover border border-slate-200 bg-slate-100" />
+          <div>
+            <span class="text-[10px] font-bold uppercase text-slate-600 bg-slate-100 px-2 py-0.5 rounded-full">Unidad Asignada</span>
+            <h3 id="rastreoVehiculoModelo" class="font-bold text-sm text-slate-900 mt-1"></h3>
+            <p id="rastreoVehiculoPlaca" class="text-xs font-extrabold text-slate-700"></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================== -->
+    <!-- VISTA 1: MODO CONDUCTOR (RECOJOS EN MAPA + TRANSMISIÓN GPS)-->
+    <!-- ========================================================== -->
+    <section id="vistaConductor" class="hidden space-y-4">
+      <div class="bg-slate-900 text-white rounded-2xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="font-extrabold text-base">Panel del Conductor — Recojo y Ruta GPS</h2>
+          <p class="text-xs text-slate-300">Mira en el mapa dónde esperan tus pasajeros y comparte tu ubicación en vivo.</p>
+        </div>
+        <button id="btnTransmitirGps" onclick="toggleTransmisionGps()" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold px-4 py-2.5 rounded-xl text-xs transition shadow-sm">
+          Activar Mi GPS en Vivo
+        </button>
+      </div>
+
+      <div id="estadoGpsConductor" class="hidden bg-emerald-50 border border-emerald-200 text-emerald-900 px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-between">
+        <span>Transmitiendo tu ubicación en vivo a pasajeros y familiares...</span>
+        <span id="coordsConductorTexto" class="font-mono"></span>
+      </div>
+      <!-- Mapa de Recojos del Conductor -->
+      <div id="bloqueMapaConductor" class="hidden bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="font-bold text-sm text-slate-800">Mapa de Puntos de Recojo</h3>
+            <p class="text-[11px] text-slate-500">Toca cada pin azul para ver el asiento y referencia</p>
+          </div>
+          <a id="btnRutaCompletaConductor" href="#" target="_blank"
+            class="hidden bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl shadow-xs">
+            Abrir Ruta Completa en Google Maps
+          </a>
+        </div>
+        <div id="mapaConductor" class="w-full h-64 rounded-xl border border-slate-200 z-10"></div>
+      </div>
+      <div id="listaConductorSalidas" class="space-y-4"></div>
+    </section>
+
+    <!-- ========================================================== -->
+    <!-- VISTA 2: MODO EMPRESA (GESTIÓN B2B + FOTOS CLOUDINARY)     -->
+    <!-- ========================================================== -->
+    <section id="vistaEmpresa" class="hidden space-y-5">
+
+      <!-- 1. Alta de Nueva Empresa con Ubicación Geográfica Exacta + Mapa -->
+        <div id="bloqueAltaEmpresa" class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-extrabold text-slate-900">+ Registrar Nueva Empresa de Transporte</h2>
+            <p class="text-xs text-slate-500">Selecciona País, Región, Provincia, Distrito/Pueblo y marca el paradero exacto en el mapa.</p>
+          </div>
+          <button type="button" onclick="ubicarParaderoConGps()" class="bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition">
+            Ubicar Paradero con Mi GPS
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <input id="newEmpNombre" type="text" placeholder="Nombre de la empresa *" class="px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold" />
+          <input id="newEmpRuc" type="text" placeholder="RUC (opcional)" class="px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+          <input id="newEmpYape" type="tel" placeholder="Celular / Yape central *" class="px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+        </div>
+
+        <!-- Jerarquía Geográfica: País -> Región -> Provincia -> Distrito/Pueblo -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <div>
+            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">País</label>
+            <select id="newEmpPais" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs bg-white font-semibold">
+              <option value="Perú" selected>Perú</option>
+              <option value="Ecuador">Ecuador</option>
+              <option value="Colombia">Colombia</option>
+              <option value="Bolivia">Bolivia</option>
+              <option value="Chile">Chile</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Región / Dpto *</label>
+            <select id="newEmpRegion" onchange="actualizarProvincias()" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs bg-white"></select>
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Provincia *</label>
+            <select id="newEmpProvincia" onchange="actualizarDistritos()" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs bg-white"></select>
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Distrito / Pueblo *</label>
+            <input id="newEmpCiudad" list="listaDistritosSugeridos" type="text" placeholder="Elige o escribe pueblo..." onchange="centrarMapaEnLugar()"
+              class="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+            <datalist id="listaDistritosSugeridos"></datalist>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-center">
+          <input id="newEmpDireccion" type="text" onchange="centrarMapaEnLugar()" placeholder="Dirección o referencia exacta del paradero (ej. Jr. Comercio 450, frente al mercado)"
+            class="px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+          <div class="text-[11px] text-slate-500 flex items-center justify-between bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
+            <span>Coordenadas: <strong id="textoCoordsEmpresa" class="font-mono text-slate-700">-8.1886, -76.5125</strong></span>
+            <span class="text-emerald-700 font-semibold">Arrastra el pin rojo en el mapa</span>
+          </div>
+        </div>
+
+        <!-- Mapa Interactivo de Ubicación Exacta -->
+        <div id="mapaEmpresaBase" class="border border-slate-300"></div>
+
+        <button onclick="crearNuevaEmpresa()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 px-5 rounded-xl text-xs transition shadow-xs">
+          Guardar Empresa con Ubicación Exacta
+        </button>
+      </div>
+
+      <!-- Selector de Empresa Activa para gestionar -->
+      <div class="bg-slate-900 text-white rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <span class="text-[11px] uppercase text-emerald-400 font-bold">Administrando Empresa:</span>
+          <p class="text-xs text-slate-300">Todo lo que agregues abajo se guardará para la empresa seleccionada.</p>
+        </div>
+        <select id="cfgSelectEmpresa" onchange="cargarFormConfigEmpresa()" class="px-3.5 py-2 rounded-xl bg-slate-800 border border-slate-700 text-sm font-bold text-white min-w-[240px]"></select>
+      </div>
+
+      <!-- 1B. Perfil y Ubicación GPS de la Empresa Actual -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-extrabold text-slate-900">Perfil y Ubicación de mi Paradero</h2>
+              <p class="text-xs text-slate-500">Selecciona País, Región, Provincia y Distrito para centrar el mapa y ajusta el pin hasta tu paradero.</p>
+            </div>
+            <button type="button" onclick="usarMiGpsEnPerfilEmpresa()"
+              class="bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold px-3 py-2 rounded-xl transition">
+              📍 Ubicar Paradero con mi GPS
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div>
+              <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Nombre Comercial *</label>
+              <input id="editEmpNombre" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold" />
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">RUC</label>
+              <input id="editEmpRuc" type="text" placeholder="20XXXXXXXXX" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Número Yape / Plin *</label>
+              <input id="editEmpYape" type="tel" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold text-purple-700" />
+            </div>
+          </div>
+
+          <!-- Jerarquía Geográfica: País -> Región -> Provincia -> Distrito/Pueblo -->
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div>
+              <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">País</label>
+              <select id="editEmpPais" onchange="actualizarProvinciasEditEmp(); centrarMapaEditEmpresa();"
+                class="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs bg-white font-semibold">
+                <option value="Perú" selected>Perú</option>
+                <option value="Ecuador">Ecuador</option>
+                <option value="Colombia">Colombia</option>
+                <option value="Bolivia">Bolivia</option>
+                <option value="Chile">Chile</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Región / Dpto</label>
+              <select id="editEmpRegion" onchange="actualizarProvinciasEditEmp(); centrarMapaEditEmpresa();"
+                class="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs bg-white"></select>
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Provincia</label>
+              <select id="editEmpProvincia" onchange="actualizarDistritosEditEmp(); centrarMapaEditEmpresa();"
+                class="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs bg-white"></select>
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Distrito / Pueblo *</label>
+              <input id="editEmpCiudad" list="listaDistritosEditEmp" type="text" placeholder="Ej. Sacanche..."
+                onchange="centrarMapaEditEmpresa()"
+                class="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs bg-white font-semibold" />
+              <datalist id="listaDistritosEditEmp"></datalist>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Teléfono Central</label>
+              <input id="editEmpTel" type="tel" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Dirección Exacta del Paradero</label>
+              <input id="editEmpDir" type="text" placeholder="Jr. / Av. referencia exacta"
+                onchange="centrarMapaEditEmpresa()"
+                class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+              <span>Coordenadas GPS: <strong id="editEmpCoordsText" class="font-mono text-slate-800">-8.1886, -76.5125</strong></span>
+              <button type="button" onclick="centrarMapaEditEmpresa()"
+                class="text-sky-700 hover:underline font-bold">
+                🔍 Buscar distrito/dirección en el mapa
+              </button>
+              <span class="text-emerald-700 font-bold">Arrastra el pin azul hasta tu paradero</span>
+            </div>
+            <div id="mapaEditarEmpresa" class="w-full h-60 rounded-2xl border border-slate-300 z-10"></div>
+          </div>
+
+          <button type="button" onclick="guardarPerfilEmpresa()"
+            class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 px-5 rounded-xl text-sm shadow-xs transition">
+            Guardar Cambios de mi Empresa
+          </button>
+        </div>
+      
+      <!-- 2. Agregar Ruta, Conductor (con Foto) y Vehículo (con Foto) -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <!-- Crear Ruta -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-2.5">
+          <h3 class="font-bold text-sm text-slate-900">A. Nueva Ruta y Tarifa</h3>
+          <input id="newRutaOrigen" type="text" placeholder="Origen (ej. Tocache)" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+          <input id="newRutaDestino" type="text" placeholder="Destino (ej. Tarapoto)" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+          <div class="grid grid-cols-2 gap-2">
+            <input id="newRutaPrecio" type="number" step="0.50" placeholder="Precio S/ (ej. 45)" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+            <input id="newRutaDuracion" type="text" placeholder="Duración (ej. 4h 30m)" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+          </div>
+          <button onclick="crearNuevaRuta()" class="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-2 rounded-xl text-xs transition">
+            Guardar Ruta
+          </button>
+        </div>
+
+        <!-- Registrar Conductor con Foto -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-2.5">
+          <h3 class="font-bold text-sm text-slate-900">B. Registrar Conductor</h3>
+          <input id="newCondNombre" type="text" placeholder="Nombre completo *" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+          <div class="grid grid-cols-2 gap-2">
+            <input id="newCondTel" type="tel" placeholder="Celular *" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+            <input id="newCondLic" type="text" placeholder="N° Licencia" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+          </div>
+          <label class="block text-[11px] font-semibold text-slate-600">
+            Foto del Conductor (Cámara o Galería):
+            <input id="fileCondFoto" type="file" accept="image/*" class="mt-1 block w-full text-[11px] text-slate-500 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:bg-emerald-50 file:text-emerald-700 file:font-bold" />
+          </label>
+          <button id="btnGuardarCond" onclick="crearNuevoConductor()" class="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-2 rounded-xl text-xs transition">
+            Subir Foto y Guardar Conductor
+          </button>
+        </div>
+
+        <!-- Registrar Vehículo con Foto -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-2.5">
+          <h3 class="font-bold text-sm text-slate-900">C. Registrar Vehículo</h3>
+          <div class="grid grid-cols-2 gap-2">
+            <input id="newVehPlaca" type="text" placeholder="Placa (T4B-892) *" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs uppercase" />
+            <select id="newVehCapacidad" class="w-full px-2 py-2 rounded-xl border border-slate-300 text-xs bg-white">
+              <option value="4">4 pasajeros (Auto)</option>
+              <option value="6">6 pasajeros (SUV/Van)</option>
+              <option value="7">7 pasajeros (Minivan)</option>
+            </select>
+          </div>
+          <input id="newVehModelo" type="text" placeholder="Modelo y color (ej. Toyota Yaris Blanco) *" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+          <select id="newVehConductor" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs bg-white">
+            <option value="">-- Asignar Conductor --</option>
+          </select>
+          <label class="block text-[11px] font-semibold text-slate-600">
+            Foto Real del Vehículo:
+            <input id="fileVehFoto" type="file" accept="image/*" class="mt-1 block w-full text-[11px] text-slate-500 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:bg-emerald-50 file:text-emerald-700 file:font-bold" />
+          </label>
+          <button id="btnGuardarVeh" onclick="crearNuevoVehiculo()" class="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-2 rounded-xl text-xs transition">
+            Subir Foto y Guardar Vehículo
+          </button>
+        </div>
+      </div>
+
+      <!-- Flota de Vehículos de la Empresa (Asignar Conductor en 1 clic) -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+        <h2 class="text-base font-extrabold text-slate-900 mb-1">Flota Registrada y Conductor Asignado</h2>
+        <p class="text-xs text-slate-500 mb-3">Asigna o cambia el conductor de cada vehículo para que aparezca su foto y licencia al pasajero.</p>
+        <div id="listaFlotaEmpresa" class="space-y-2"></div>
+        <h3 class="text-sm font-extrabold text-slate-900 mt-5 mb-2">Conductores Registrados</h3>
+        <div id="listaConductoresEmpresa" class="space-y-2"></div>
+      </div>
+      
+      <!-- 3. Reglas Operativas de Cobro y Derecho de Salida -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+        <h2 class="text-base font-extrabold text-slate-900 mb-3">Reglas Operativas de la Empresa Seleccionada</h2>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3">
+            <h3 class="font-bold text-sm text-slate-800">1. Cobro de Pasajes</h3>
+            <label class="flex items-center gap-2.5 text-sm cursor-pointer">
+              <input id="cfgPagoVentanilla" type="checkbox" class="w-4 h-4 accent-emerald-600" />
+              <span>Permitir pago a <strong>Secretaria / Ventanilla</strong></span>
+            </label>
+            <label class="flex items-center gap-2.5 text-sm cursor-pointer">
+              <input id="cfgPagoConductor" type="checkbox" class="w-4 h-4 accent-emerald-600" />
+              <span>Permitir pago directo al <strong>Conductor</strong></span>
+            </label>
+          </div>
+
+          <div class="bg-amber-50/70 p-4 rounded-xl border border-amber-200 space-y-3">
+            <h3 class="font-bold text-sm text-amber-950">2. Pagos del Conductor al Salir</h3>
+            <div class="space-y-2 border-b border-amber-200/70 pb-2.5">
+              <label class="flex items-center gap-2 text-sm font-semibold cursor-pointer">
+                <input id="cfgCobraLlenador" type="checkbox" class="w-4 h-4 accent-amber-600" />
+                <span>Cobrar comisión para Llenador</span>
+              </label>
+              <div class="grid grid-cols-2 gap-2 pl-6">
+                <select id="cfgTipoLlenador" class="px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white text-xs">
+                  <option value="fijo">Monto fijo por salida</option>
+                  <option value="por_pasajero">Por cada pasajero</option>
+                </select>
+                <div class="relative">
+                  <span class="absolute left-2.5 top-1.5 text-xs text-slate-400">S/</span>
+                  <input id="cfgMontoLlenador" type="number" step="0.50" class="w-full pl-7 pr-2 py-1.5 rounded-lg border border-amber-300 bg-white text-xs font-bold" />
+                </div>
+              </div>
+            </div>
+
+            <div class="space-y-2">
+              <label class="flex items-center gap-2 text-sm font-semibold cursor-pointer">
+                <input id="cfgCobraDerecho" type="checkbox" class="w-4 h-4 accent-amber-600" />
+                <span>Cobrar Derecho de Salida (Empresa)</span>
+              </label>
+              <div class="pl-6">
+                <div class="relative w-36">
+                  <span class="absolute left-2.5 top-1.5 text-xs text-slate-400">S/</span>
+                  <input id="cfgMontoDerecho" type="number" step="0.50" class="w-full pl-7 pr-2 py-1.5 rounded-lg border border-amber-300 bg-white text-xs font-bold" />
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <button onclick="guardarConfigEmpresa()" class="mt-4 bg-slate-900 hover:bg-slate-800 text-white font-bold px-5 py-2.5 rounded-xl text-sm transition">
+          Guardar Reglas de la Empresa
+    <!-- 4. Caja Diaria y Reportes Financieros -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-extrabold text-slate-900">4. Caja Diaria y Reportes de Ventas</h2>
+            <p class="text-xs text-slate-500">Resumen por fecha de pasajes, cobros en ventanilla/Yape y directos al conductor</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <input type="date" id="inputFechaCaja" onchange="cargarCajaDiaria()"
+              class="px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700" />
+            <button type="button" onclick="cargarCajaDiaria()"
+              class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl">
+              Actualizar Caja
+            </button>
+          </div>
+        </div>
+
+        <div id="resumenCajaCards" class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3">
+            <p class="text-[11px] font-bold text-slate-500 uppercase">Pasajes Vendidos</p>
+            <p id="cajaTotalPasajes" class="text-xl font-black text-slate-900 mt-0.5">0</p>
+            <p id="cajaTotalVendido" class="text-xs font-bold text-emerald-700">S/ 0.00</p>
+          </div>
+          <div class="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3">
+            <p class="text-[11px] font-bold text-emerald-800 uppercase">Ventanilla / Yape OK</p>
+            <p id="cajaVentanillaOk" class="text-xl font-black text-emerald-900 mt-0.5">S/ 0.00</p>
+            <p id="cajaPendienteYape" class="text-[11px] font-semibold text-rose-700">Pendiente: S/ 0.00</p>
+          </div>
+          <div class="bg-amber-50/70 border border-amber-200 rounded-xl p-3">
+            <p class="text-[11px] font-bold text-amber-800 uppercase">Cobro Directo Chofer</p>
+            <p id="cajaConductor" class="text-xl font-black text-amber-900 mt-0.5">S/ 0.00</p>
+            <p id="cajaDigitalTotal" class="text-[11px] font-semibold text-purple-700">Yape/Plin: S/ 0.00</p>
+          </div>
+          <div class="bg-sky-50/70 border border-sky-200 rounded-xl p-3">
+            <p class="text-[11px] font-bold text-sky-800 uppercase">Derechos y Llenador</p>
+            <p id="cajaDerechosSalida" class="text-xl font-black text-sky-900 mt-0.5">S/ 0.00</p>
+            <p id="cajaComisionLlenador" class="text-[11px] font-semibold text-slate-600">Llenador: S/ 0.00</p>
+          </div>
+        </div>
+
+        <div id="listaMovimientosCaja" class="space-y-1.5 max-h-72 overflow-y-auto">
+          <p class="text-xs text-slate-400">Selecciona una empresa arriba para consultar su caja diaria.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================== -->
+    <!-- VISTA 3: MODO PASAJERO Y LLENADOR                          -->
+    <!-- ========================================================== -->
+    <div id="vistaOperativa">
+      <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 mb-5">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-500 uppercase mb-1">¿De dónde sales?</label>
+            <input id="filtroOrigen" name="viajaya_origen_busqueda" autocomplete="off" type="text" placeholder="Ej. Tocache, Tarapoto..."
+              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-emerald-600" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-500 uppercase mb-1">¿A dónde vas?</label>
+            <input id="filtroDestino" name="viajaya_destino_busqueda" autocomplete="off" type="text" placeholder="Ej. Tarapoto, Tingo María..."
+              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-emerald-600" />
+          </div>
+          <div class="flex items-end">
+            <button onclick="cargarSalidas()" class="w-full bg-slate-900 hover:bg-slate-800 text-white font-semibold py-2.5 px-4 rounded-xl text-sm transition">
+              Buscar Salidas en Vivo
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Panel Llenador: Abrir Nuevo Turno -->
+      <section id="panelNuevoTurno" class="hidden bg-amber-50 border border-amber-200 rounded-2xl p-4 mb-5">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="font-bold text-amber-950 text-sm uppercase tracking-wide">Despacho Rápido — Abrir Nuevo Turno</h2>
+          <span class="text-xs bg-amber-200 text-amber-900 px-2 py-0.5 rounded-full font-semibold">Modo Llenador</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+          <select id="selectEmpresa" onchange="filtrarCatalogoEmpresa()" class="px-3 py-2 rounded-xl border border-amber-300 bg-white text-sm"></select>
+          <select id="selectRuta" class="px-3 py-2 rounded-xl border border-amber-300 bg-white text-sm"></select>
+          <select id="selectVehiculo" class="px-3 py-2 rounded-xl border border-amber-300 bg-white text-sm"></select>
+          <button onclick="abrirNuevoTurno()" class="bg-amber-600 hover:bg-amber-700 text-white font-bold py-2 px-4 rounded-xl text-sm transition">
+            + Poner en Cola
+          </button>
+        </div>
+      </section>
+
+      <div class="flex items-center justify-between mb-3">
+        <div class="flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping"></span>
+          <h1 id="tituloSeccion" class="font-bold text-lg text-slate-900">Unidades llenando ahora</h1>
+        </div>
+        <span id="contadorSalidas" class="text-xs font-semibold text-slate-500">Cargando...</span>
+      </div>
+
+      <div id="listaSalidas" class="space-y-4"></div>
+
+      <div id="bloqueDemo" class="hidden text-center bg-white border border-dashed border-slate-300 rounded-2xl p-8 mt-6">
+        <p class="text-slate-600 font-medium mb-2">Aún no hay turnos activos en el sistema.</p>
+        <p class="text-xs text-slate-400 mb-4">Carga 2 empresas de transporte con fotos reales de autos, conductores y GPS.</p>
+        <button onclick="cargarDatosDemo()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-5 py-2.5 rounded-xl text-sm shadow-sm transition">
+          Cargar Empresas, Fotos y Rutas de Prueba
+        </button>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- ========================================================== -->
+  <!-- MODAL 1: CROQUIS + FOTOS + UBICACIÓN RECOJO + RESERVA      -->
+  <!-- ========================================================== -->
+  <div id="modalReserva" class="hidden fixed inset-0 bg-slate-950/65 backdrop-blur-xs z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
+    <div class="bg-white w-full max-w-md rounded-t-3xl sm:rounded-2xl p-5 shadow-2xl my-auto max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-3">
+        <div>
+          <span id="modalEmpresa" class="text-xs font-bold text-emerald-600 uppercase"></span>
+          <h3 id="modalRuta" class="text-lg font-extrabold text-slate-900"></h3>
+        </div>
+        <button onclick="cerrarModal()" class="text-slate-400 hover:text-slate-700 text-2xl font-bold px-2">&times;</button>
+      </div>
+
+      <!-- Ficha visual Vehículo y Conductor -->
+      <div class="grid grid-cols-2 gap-2 mb-3 bg-slate-50 p-2.5 rounded-2xl border border-slate-200">
+        <div class="flex items-center gap-2">
+          <img id="modalVehiculoFoto" src="" alt="Auto" class="w-12 h-12 rounded-xl object-cover bg-slate-200" />
+          <div class="min-w-0">
+            <p id="modalVehiculoPlaca" class="text-xs font-black text-slate-900 truncate"></p>
+            <p id="modalVehiculoModelo" class="text-[10px] text-slate-500 truncate"></p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 border-l border-slate-200 pl-2">
+          <img id="modalConductorFoto" src="" alt="Chofer" class="w-12 h-12 rounded-full object-cover bg-slate-200 border border-emerald-400" />
+          <div class="min-w-0">
+            <p id="modalConductorNombre" class="text-xs font-bold text-slate-900 truncate"></p>
+            <p id="modalConductorLic" class="text-[10px] text-emerald-700 font-semibold truncate"></p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Croquis Visual del Vehículo -->
+      <div class="bg-slate-100 rounded-2xl p-3 border border-slate-200 mb-3">
+        <div class="flex items-center justify-between text-[10px] font-semibold text-slate-500 mb-2 px-1">
+          <span>TOCA TU ASIENTO EN EL CROQUIS</span>
+          <span class="flex items-center gap-2">
+            <span class="inline-block w-2 h-2 rounded-xs bg-emerald-500"></span> Elegido
+            <span class="inline-block w-2 h-2 rounded-xs bg-slate-300"></span> Ocupado
+          </span>
+        </div>
+        <div id="croquisVehiculo" class="max-w-xs mx-auto bg-white rounded-2xl border-2 border-slate-300 p-2.5 space-y-2 shadow-inner"></div>
+      </div>
+
+      <div class="space-y-2.5">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Nombre completo del pasajero *</label>
+          <input id="inputNombrePasajero" type="text" placeholder="Ej. Juan Pérez"
+            class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-emerald-500" />
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">¿A quién pagará?</label>
+            <select id="inputReceptorPago" onchange="actualizarOpcionesPago()" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white"></select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Forma de pago</label>
+            <select id="inputMetodoPago" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs bg-white">
+              <option value="yape">Yape</option>
+              <option value="plin">Plin</option>
+              <option value="efectivo">Efectivo</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Exclusivo para Llenador / Ventanilla (Venta Telefónica) -->
+        <div id="bloqueModalidadRecojoLlenador" class="hidden bg-amber-50 border border-amber-200 rounded-xl p-3 space-y-2">
+            <label class="block text-[11px] font-extrabold text-amber-900 uppercase">¿Cómo abordará el pasajero?</label>
+            <select id="selectModalidadLlenador" onchange="cambiarModalidadLlenador()"
+                class="w-full px-3 py-2 rounded-xl border border-amber-300 bg-white text-xs font-bold text-slate-800">
+                <option value="agencia">🏢 Viene a la Empresa / Paradero (Sin recojo)</option>
+                <option value="recojo_wa">📲 Solicita Recojo (Enviar link GPS por WhatsApp)</option>
+            </select>
+            <p id="ayudaModalidadLlenador" class="text-[11px] text-amber-800">
+              El pasajero abordará directamente en la oficina o paradero de salida.
+            </p>
+            <input id="inputTelefonoLlenador" type="tel" placeholder="Celular WhatsApp del pasajero (ej. 960105403)"
+            class="w-full px-3 py-1.5 rounded-lg border border-amber-300 bg-white text-xs font-semibold" />
+            <input id="inputReferenciaLlenador" type="text" placeholder="Nota opcional (ej. Llega 10 min antes)"
+                class="w-full px-3 py-1.5 rounded-lg border border-amber-200 bg-white text-xs" />
+        </div>
+        
+        <!-- Ubicación exacta de recojo para el Conductor -->
+        <div id="bloqueGpsDirectoPasajero" class="bg-sky-50 border border-sky-200 rounded-xl p-2.5 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-sky-950">Punto de recojo (para el conductor)</span>
+            <button type="button" onclick="capturarUbicacionPasajero()" id="btnCapturarGps"
+              class="bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-bold px-2.5 py-1 rounded-lg transition">
+              Usar Mi GPS Actual
+            </button>
+          </div>
+           <p id="textoGpsPasajero" class="text-[11px] text-sky-800 hidden"></p>
+           <input id="inputReferenciaRecojo" type="text" placeholder="Ej. Frente a Plaza de Armas / Voy al paradero"
+            class="w-full px-3 py-1.5 rounded-lg border border-sky-200 bg-white text-xs" />
+          </div>
+        </div>
+        <!-- Comprobante Yape / Plin opcional del pasajero -->
+        <div id="bloqueComprobanteYape" class="bg-purple-50/70 border border-purple-200 rounded-xl p-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-purple-950">Adjuntar captura Yape / Plin (opcional)</span>
+            <span id="estadoComprobanteTexto" class="text-[11px] font-bold text-purple-700">Sin archivo</span>
+          </div>
+          <input type="file" id="inputCapturaYape" accept="image/*" onchange="procesarCapturaYape(this)"
+            class="block w-full text-xs text-slate-600 file:mr-2.5 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-purple-700 file:text-white hover:file:bg-purple-800" />
+          <img id="previewCapturaYape" src="" alt="Comprobante Yape" class="hidden max-h-36 rounded-lg border border-purple-300 mx-auto object-contain" />
+        </div>
+
+      <div id="infoPagoBox" class="mt-2.5 bg-purple-50 border border-purple-200 rounded-xl p-2.5 text-xs text-purple-950"></div>
+
+      <button onclick="confirmarReserva()" class="w-full mt-3.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl text-sm shadow-md transition">
+        Confirmar Asiento (S/ <span id="modalPrecioBtn"></span>)
+      </button>
+    </div>
+  </div>
+
+  <!-- ========================================================== -->
+  <!-- MODAL 2: TICKET CONFIRMADO + COMPARTIR ENLACE WHATSAPP     -->
+  <!-- ========================================================== -->
+  <div id="modalTicket" class="hidden fixed inset-0 bg-slate-950/70 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-md rounded-2xl p-6 shadow-2xl text-center">
+      <div class="w-12 h-12 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-3 text-2xl font-black">
+        ✓
+      </div>
+      <h3 class="text-xl font-extrabold text-slate-900">¡Asiento Reservado!</h3>
+      <p id="ticketDetalleSub" class="text-xs text-slate-500 mt-1 mb-4"></p>
+
+      <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-left text-xs space-y-1.5 mb-4">
+        <div class="flex justify-between"><span class="text-slate-500">Código de viaje:</span><strong id="ticketCodigo" class="font-mono text-slate-900"></strong></div>
+        <div class="flex justify-between"><span class="text-slate-500">Pasajero y Asiento:</span><strong id="ticketPasajero"></strong></div>
+        <div class="flex justify-between"><span class="text-slate-500">Vehículo y Placa:</span><strong id="ticketVehiculo"></strong></div>
+        <div class="flex justify-between"><span class="text-slate-500">Conductor:</span><strong id="ticketConductor"></strong></div>
+      </div>
+
+      <a id="btnCompartirWhatsapp" href="#" target="_blank"
+        class="block w-full bg-[#25D366] hover:bg-[#20bd5a] text-slate-950 font-extrabold py-3 px-4 rounded-xl text-sm shadow-md transition mb-2.5">
+        Enviar Seguimiento en Vivo por WhatsApp a Familiar
+      </a>
+
+      <a id="btnVerRastreoDirecto" href="#" target="_blank"
+        class="block w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-2.5 px-4 rounded-xl text-xs transition mb-2">
+        Ver Mi Mapa y Seguimiento en Vivo
+      </a>
+
+      <button onclick="cerrarModalTicket()" class="text-xs text-slate-400 hover:text-slate-700 font-semibold mt-1">
+        Cerrar ventana
+      </button>
+    </div>
+  </div>
+
+  <!-- ========================================================== -->
+  <!-- MODAL 3: LIQUIDACIÓN DEL CONDUCTOR AL DESPACHAR            -->
+  <!-- ========================================================== -->
+  <div id="modalDespacho" class="hidden fixed inset-0 bg-slate-950/65 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-md rounded-2xl p-6 shadow-2xl">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-lg font-extrabold text-slate-900">Liquidación y Despacho</h3>
+        <button onclick="cerrarModalDespacho()" class="text-slate-400 hover:text-slate-700 text-2xl font-bold">&times;</button>
+      </div>
+      <p id="despachoSubtitulo" class="text-xs text-slate-500 mb-4"></p>
+
+      <div class="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2.5 text-sm mb-4">
+        <div class="flex justify-between"><span class="text-slate-600">Pasajeros embarcados:</span><strong id="despachoPasajeros"></strong></div>
+        <div class="flex justify-between"><span class="text-slate-600">Comisión Llenador:</span><strong id="despachoComisionLlenador" class="text-amber-700"></strong></div>
+        <div class="flex justify-between"><span class="text-slate-600">Derecho de Salida (Empresa):</span><strong id="despachoDerechoSalida" class="text-slate-900"></strong></div>
+        <div class="border-t border-slate-200 pt-2 flex justify-between text-base">
+          <span class="font-bold text-slate-800">Total a pagar por Conductor:</span>
+          <strong id="despachoTotalConductor" class="text-emerald-700 font-black"></strong>
+        </div>
+      </div>
+
+      <label class="flex items-center gap-2.5 bg-emerald-50 border border-emerald-200 p-3 rounded-xl text-xs font-semibold text-emerald-950 mb-4 cursor-pointer">
+        <input id="checkLiquidacionPagada" type="checkbox" checked class="w-4 h-4 accent-emerald-600" />
+        <span>El conductor ya canceló su comisión y derecho de salida en caja</span>
+      </label>
+
+      <button onclick="confirmarDespachoUnidad()" class="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-3 rounded-xl text-sm transition">
+        Registrar Pago y Despachar a Ruta
+      </button>
+    </div>
+  </div>
+
+  <!-- MODAL DE INICIO DE SESIÓN Y REGISTRO DE NUEVA EMPRESA -->
+  <div id="modalLogin" class="hidden fixed inset-0 bg-slate-950/75 backdrop-blur-xs z-50 flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white w-full max-w-md rounded-3xl p-6 shadow-2xl space-y-4 my-auto">
+      <div class="flex items-center justify-between">
+        <div class="flex gap-1 bg-slate-100 p-1 rounded-xl text-xs font-extrabold">
+          <button id="tabAuthLogin" onclick="cambiarTabAuth('login')"
+            class="px-3 py-1.5 rounded-lg bg-white text-slate-900 shadow-xs">
+            Iniciar Sesión
+          </button>
+          <button id="tabAuthRegistro" onclick="cambiarTabAuth('registro')"
+            class="px-3 py-1.5 rounded-lg text-slate-500 hover:text-slate-900">
+            🏢 Registrar mi Empresa
+          </button>
+        </div>
+        <button onclick="cerrarModalLogin()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-600 font-bold">✕</button>
+      </div>
+
+      <!-- FORMULARIO 1: LOGIN -->
+      <div id="formAuthLogin" class="space-y-3">
+        <p class="text-xs text-slate-500">Ingresa con tu celular y contraseña asignada</p>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Número de Celular</label>
+          <input id="loginTelefono" type="tel" placeholder="Ej. 960105403"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Contraseña</label>
+          <input id="loginPassword" type="password" placeholder="••••••••"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" />
+        </div>
+        <button id="btnSubmitLogin" onclick="iniciarSesion()"
+          class="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-md">
+          Ingresar al Sistema
+        </button>
+      </div>
+
+      <!-- FORMULARIO 2: REGISTRO DE NUEVA EMPRESA -->
+      <div id="formAuthRegistro" class="hidden space-y-2.5">
+        <p class="text-xs text-slate-500">Crea la cuenta oficial de tu empresa de transporte y empieza a operar hoy mismo.</p>
+        <input id="regEmpNombre" type="text" placeholder="Nombre de tu Empresa (Ej. Selva Express) *"
+          class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-semibold" />
+        <div class="grid grid-cols-2 gap-2">
+          <input id="regEmpRuc" type="text" placeholder="RUC (opcional)"
+            class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+          <input id="regEmpCiudad" type="text" placeholder="Ciudad base (Ej. Tocache) *"
+            class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+        </div>
+        <input id="regEmpDireccion" type="text" placeholder="Dirección exacta del paradero"
+          class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm" />
+        <hr class="border-slate-100" />
+        <input id="regAdminNombre" type="text" placeholder="Tu Nombre Completo (Administrador) *"
+          class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm" />
+        <div class="grid grid-cols-2 gap-2">
+          <input id="regAdminTelefono" type="tel" placeholder="Celular / Yape *"
+            class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold" />
+          <input id="regAdminPassword" type="password" placeholder="Crea tu contraseña *"
+            class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+        </div>
+        <button id="btnSubmitRegistroEmp" onclick="registrarNuevaEmpresaPublica()"
+          class="w-full py-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-sm shadow-md">
+          Crear mi Empresa y Entrar
+        </button>
+      </div>
+    </div>
+  </div>
+  
+  <script>
+    const socket = io();
+    let modoActual = 'pasajero';
+    let salidasGlobal = [];
+    let catalogoGlobal = { empresas: [], rutas: [], vehiculos: [] };
+    let salidaSeleccionada = null;
+    let asientoSeleccionado = null;
+    let pasajeroLat = null;
+    let pasajeroLng = null;
+    let salidaDespachoActual = null;
+    let calcComisionLlenador = 0;
+    let calcDerechoSalida = 0;
+    let gpsWatchId = null;
+    let mapaRastreoObj = null;
+    let marcadorRastreoObj = null;
+
+    const FALLBACK_AUTO = 'https://images.unsplash.com/photo-1549317661-bd32c8ce0db2?w=400&q=70';
+    const FALLBACK_CHOFER = 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&h=200&fit=crop&crop=face';
+
+    socket.on('actualizacion_salidas', () => {
+      cargarSalidas();
+    });
+
+    // Detectar si abrieron un enlace de rastreo familiar (/rastreo/VJ-XXXXX)
+    window.addEventListener('DOMContentLoaded', () => {
+        const paramsUrl = new URLSearchParams(window.location.search);
+        const tokenRecojo = paramsUrl.get('confirmar_recojo');
+        const pathParts = window.location.pathname.split('/');
+
+        if (tokenRecojo && tokenRecojo !== 'undefined' && tokenRecojo !== 'null') {
+            window.tokenRecojoActivo = tokenRecojo;
+            document.getElementById('navModos').classList.add('hidden');
+            document.getElementById('contenedorPrincipal').classList.add('hidden');
+            document.getElementById('vistaConfirmarRecojo').classList.remove('hidden');
+        } else if (pathParts[1] === 'rastreo' && pathParts[2]) {
+            iniciarVistaRastreoFamiliar(pathParts[2]);
+        } else {
+            cargarSalidas();
+            aplicarPermisosDeRol();
+        }      
+    });
+
+    let usuarioActual = JSON.parse(localStorage.getItem('viajaya_usuario') || 'null');
+    let tokenActual = localStorage.getItem('viajaya_token') || null;
+
+    function abrirModalLogin() {
+        document.getElementById('modalLogin').classList.remove('hidden');
+    }
+    function cerrarModalLogin() {
+        document.getElementById('modalLogin').classList.add('hidden');
+    }
+
+    function cambiarTabAuth(tab) {
+      const esLogin = tab === 'login';
+      document.getElementById('formAuthLogin').classList.toggle('hidden', !esLogin);
+      document.getElementById('formAuthRegistro').classList.toggle('hidden', esLogin);
+      document.getElementById('tabAuthLogin').className = esLogin
+        ? 'px-3 py-1.5 rounded-lg bg-white text-slate-900 shadow-xs'
+        : 'px-3 py-1.5 rounded-lg text-slate-500 hover:text-slate-900';
+      document.getElementById('tabAuthRegistro').className = !esLogin
+        ? 'px-3 py-1.5 rounded-lg bg-white text-slate-900 shadow-xs'
+        : 'px-3 py-1.5 rounded-lg text-slate-500 hover:text-slate-900';
+    }
+
+    async function registrarNuevaEmpresaPublica() {
+      const payload = {
+        nombre_empresa: document.getElementById('regEmpNombre').value.trim(),
+        ruc: document.getElementById('regEmpRuc').value.trim(),
+        ciudad_base: document.getElementById('regEmpCiudad').value.trim(),
+        direccion_paradero: document.getElementById('regEmpDireccion').value.trim(),
+        nombre_admin: document.getElementById('regAdminNombre').value.trim(),
+        telefono: document.getElementById('regAdminTelefono').value.trim(),
+        password: document.getElementById('regAdminPassword').value.trim()
+      };
+
+      if (!payload.nombre_empresa || !payload.ciudad_base || !payload.nombre_admin || !payload.telefono || !payload.password) {
+        return alert('Por favor completa todos los campos marcados con *.');
+      }
+
+      const btn = document.getElementById('btnSubmitRegistroEmp');
+      btn.disabled = true;
+      btn.textContent = 'Creando empresa...';
+
+      try {
+        const res = await fetch('/api/auth/registro-empresa', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) return alert(data.error || 'No se pudo registrar la empresa.');
+
+        localStorage.setItem('viajaya_token', data.token);
+        localStorage.setItem('viajaya_usuario', JSON.stringify(data.usuario));
+        usuarioActual = data.usuario;
+        tokenActual = data.token;
+        cerrarModalLogin();
+        aplicarPermisosDeRol();
+        alert(`¡Bienvenido! Tu empresa "${data.usuario.empresa_nombre}" ya está lista.`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Crear mi Empresa y Entrar';
+      }
+    }
+    
+    async function iniciarSesion() {
+        const telefono = document.getElementById('loginTelefono').value.trim();
+        const password = document.getElementById('loginPassword').value.trim();
+        if (!telefono || !password) return alert('Ingresa celular y contraseña.');
+
+        const btn = document.getElementById('btnSubmitLogin');
+        btn.disabled = true;
+        btn.textContent = 'Verificando...';
+
+        try {
+            const res = await fetch('/api/auth/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ telefono, password })
+            });
+            const data = await res.json();
+            if (!res.ok) {
+                alert(data.error || 'Error de acceso');
+                return;
+            }
+
+            localStorage.setItem('viajaya_token', data.token);
+            localStorage.setItem('viajaya_usuario', JSON.stringify(data.usuario));
+            usuarioActual = data.usuario;
+            tokenActual = data.token;
+            cerrarModalLogin();
+            aplicarPermisosDeRol();
+        } finally {
+            btn.disabled = false;
+            btn.textContent = 'Ingresar al Sistema';
+        }
+    }
+
+ function cerrarSesion() {
+   localStorage.removeItem('viajaya_token');
+   localStorage.removeItem('viajaya_usuario');
+   usuarioActual = null;
+   tokenActual = null;
+   aplicarPermisosDeRol();
+   cambiarModo('pasajero');
+ }
+
+ function aplicarPermisosDeRol() {
+   const btnLogin = document.getElementById('btnAbrirLogin');
+   const barraLog = document.getElementById('barraUsuarioLogueado');
+   const btnCond = document.getElementById('btnModoConductor');
+   const btnLlen = document.getElementById('btnModoLlenador');
+   const btnEmp = document.getElementById('btnModoEmpresa');
+
+   if (!usuarioActual) {
+     btnLogin.classList.remove('hidden');
+     barraLog.classList.add('hidden');
+     return;
+   }
+
+   btnLogin.classList.add('hidden');
+   barraLog.classList.remove('hidden');
+
+   const rol = usuarioActual.rol;
+   btnCond.classList.toggle('hidden', !['conductor', 'admin_empresa', 'superadmin'].includes(rol));
+   btnLlen.classList.toggle('hidden', !['llenador', 'admin_empresa', 'superadmin'].includes(rol));
+   btnEmp.classList.toggle('hidden', !['admin_empresa', 'superadmin'].includes(rol));
+   const bloqueAlta = document.getElementById('bloqueAltaEmpresa');
+      const selectEmp = document.getElementById('cfgSelectEmpresa');
+      if (bloqueAlta) {
+        bloqueAlta.classList.toggle('hidden', rol !== 'superadmin');
+      }
+      if (selectEmp) {
+        selectEmp.disabled = (rol !== 'superadmin');
+      }
+
+   if (rol === 'conductor') cambiarModo('conductor');
+   else if (rol === 'llenador') cambiarModo('llenador');
+   else if (rol === 'admin_empresa' || rol === 'superadmin') cambiarModo('empresa');
+ }
+    
+    function enviarMiUbicacionDeRecojo() {
+        if (!navigator.geolocation) return alert('Tu navegador no soporta GPS. Activa la ubicación en tu celular.');
+        const btn = document.getElementById('btnEnviarGpsPasajeroWa');
+        btn.disabled = true;
+        btn.textContent = 'Obteniendo tu GPS exacto...';
+
+        navigator.geolocation.getCurrentPosition(async (pos) => {
+            const res = await fetch(`/api/reservas/recojo/${window.tokenRecojoActivo}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    lat_recojo: pos.coords.latitude,
+                    lng_recojo: pos.coords.longitude,
+                    referencia_recojo: document.getElementById('refRecojoPasajeroWa').value.trim()
+                })
+            });
+            const data = await res.json();
+                if (res.ok) {
+                    btn.classList.add('hidden');
+                    const estado = document.getElementById('estadoEnvioGpsWa');
+                    estado.textContent = '✅ ¡Ubicación enviada con éxito! El conductor ya tiene tu punto exacto en su mapa.';
+                    estado.classList.remove('hidden');
+                } else {
+                    btn.disabled = false;
+                    btn.textContent = '📍 Enviar Mi Ubicación GPS Ahora';
+                    alert(data.error || 'No se pudo confirmar la ubicación.');
+                }
+        }, () => {
+                btn.disabled = false;
+                btn.textContent = '📍 Enviar Mi Ubicación GPS Ahora';
+                alert('No diste permiso de ubicación. Activa el GPS de tu celular e inténtalo de nuevo.');
+        }, { enableHighAccuracy: true });
+    }
+    
+    // ==========================================
+    // RASTREO FAMILIAR EN VIVO (ENLACE WHATSAPP)
+    // ==========================================
+    async function iniciarVistaRastreoFamiliar(codigo) {
+      document.getElementById('navModos').classList.add('hidden');
+      document.getElementById('vistaOperativa').classList.add('hidden');
+      document.getElementById('vistaRastreoFamiliar').classList.remove('hidden');
+
+      const res = await fetch(`/api/rastreo/${codigo}`);
+      if (!res.ok) {
+        document.getElementById('vistaRastreoFamiliar').innerHTML = `<div class="bg-white p-8 rounded-2xl text-center font-bold text-red-600">Código de viaje no encontrado.</div>`;
+        return;
+      }
+
+      const data = await res.json();
+      document.getElementById('rastreoCodigoBadge').textContent = `Ticket: ${data.codigo_rastreo}`;
+      document.getElementById('rastreoRutaTitulo').textContent = `${data.origen} → ${data.destino}`;
+      document.getElementById('rastreoEmpresaSub').textContent = `${data.empresa_nombre} • Duración aprox: ${data.duracion_estimada || 'Por confirmar'}`;
+      document.getElementById('rastreoPasajeroNombre').textContent = `${data.nombre_pasajero} (Asiento #${data.numero_asiento})`;
+
+      const badge = document.getElementById('rastreoEstadoBadge');
+      if (data.estado_viaje === 'en_ruta') {
+        badge.className = 'px-3 py-1 rounded-full text-xs font-extrabold uppercase bg-emerald-500 text-slate-950';
+        badge.textContent = 'En Ruta';
+      } else if (data.estado_viaje === 'finalizado') {
+        badge.className = 'px-3 py-1 rounded-full text-xs font-extrabold uppercase bg-sky-400 text-slate-950';
+        badge.textContent = 'Llegó a Destino';
+      } else {
+        badge.className = 'px-3 py-1 rounded-full text-xs font-extrabold uppercase bg-amber-400 text-slate-950';
+        badge.textContent = 'En Paradero / Llenando';
+      }
+
+      document.getElementById('rastreoConductorFoto').src = data.conductor_foto || FALLBACK_CHOFER;
+      document.getElementById('rastreoConductorNombre').textContent = data.conductor_nombre || 'Conductor Asignado';
+      document.getElementById('rastreoConductorLicencia').textContent = `Licencia: ${data.conductor_licencia || 'Verificada'}`;
+      document.getElementById('rastreoConductorTel').textContent = data.conductor_telefono ? `Tel: ${data.conductor_telefono}` : '';
+
+      document.getElementById('rastreoVehiculoFoto').src = data.vehiculo_foto || FALLBACK_AUTO;
+      document.getElementById('rastreoVehiculoModelo').textContent = data.modelo;
+      document.getElementById('rastreoVehiculoPlaca').textContent = `Placa: ${data.placa}`;
+
+      const lat = data.lat_actual || data.lat_recojo || -8.1886;
+      const lng = data.lng_actual || data.lng_recojo || -76.5125;
+      actualizarMapaRastreo(lat, lng, `${data.modelo} (${data.placa})`);
+
+      // Escuchar GPS del vehículo en tiempo real
+      socket.on(`gps_salida_${data.salida_id}`, (gps) => {
+        actualizarMapaRastreo(gps.lat, gps.lng, `${data.modelo} (${data.placa}) — En movimiento`);
+        document.getElementById('rastreoGpsInfo').textContent = `Última señal GPS: ${new Date().toLocaleTimeString()}`;
+      });
+    }
+
+    function actualizarMapaRastreo(lat, lng, titulo) {
+      document.getElementById('rastreoBtnGoogleMaps').href = `https://www.google.com/maps?q=${lat},${lng}`;
+      if (!mapaRastreoObj) {
+        mapaRastreoObj = L.map('mapaRastreo').setView([lat, lng], 15);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          attribution: '&copy; OpenStreetMap'
+        }).addTo(mapaRastreoObj);
+        marcadorRastreoObj = L.marker([lat, lng]).addTo(mapaRastreoObj).bindPopup(titulo).openPopup();
+      } else {
+        marcadorRastreoObj.setLatLng([lat, lng]).setPopupContent(titulo).openPopup();
+        mapaRastreoObj.panTo([lat, lng]);
+      }
+    }
+
+    // ==========================================
+    // CAMBIO DE MODOS
+    // ==========================================
+    function cambiarModo(nuevoModo) {
+      modoActual = nuevoModo;
+      const botones = ['btnModoPasajero', 'btnModoConductor', 'btnModoLlenador', 'btnModoEmpresa'];
+      botones.forEach(id => document.getElementById(id).className = 'px-2.5 py-1.5 rounded-lg text-slate-300 hover:text-white transition');
+
+      document.getElementById('vistaOperativa').classList.add('hidden');
+      document.getElementById('vistaConductor').classList.add('hidden');
+      document.getElementById('vistaEmpresa').classList.add('hidden');
+      document.getElementById('panelNuevoTurno').classList.add('hidden');
+
+      if (nuevoModo === 'pasajero') {
+        document.getElementById('btnModoPasajero').className = 'px-2.5 py-1.5 rounded-lg bg-emerald-500 text-slate-950 transition';
+        document.getElementById('vistaOperativa').classList.remove('hidden');
+        document.getElementById('tituloSeccion').textContent = 'Unidades llenando ahora';
+        cargarSalidas();
+      } else if (nuevoModo === 'conductor') {
+        document.getElementById('btnModoConductor').className = 'px-2.5 py-1.5 rounded-lg bg-emerald-400 text-slate-950 transition';
+        document.getElementById('vistaConductor').classList.remove('hidden');
+        cargarSalidas()
+      } else if (nuevoModo === 'llenador') {
+        document.getElementById('btnModoLlenador').className = 'px-2.5 py-1.5 rounded-lg bg-amber-500 text-slate-950 transition';
+        document.getElementById('vistaOperativa').classList.remove('hidden');
+        document.getElementById('panelNuevoTurno').classList.remove('hidden');
+        document.getElementById('tituloSeccion').textContent = 'Control de Turnos y Despacho';
+        cargarCatalogo();
+        cargarSalidas()
+      } else {
+        document.getElementById('btnModoEmpresa').className = 'px-2.5 py-1.5 rounded-lg bg-sky-400 text-slate-950 transition';
+        document.getElementById('vistaEmpresa').classList.remove('hidden');
+        cargarCatalogo(true);
+        inicializarUbigeoYMapaEmpresa();
+      }
+    }
+
+    async function cargarSalidas() {
+      const origen = document.getElementById('filtroOrigen').value.trim();
+      const destino = document.getElementById('filtroDestino').value.trim();
+      const params = new URLSearchParams();
+      if (origen) params.append('origen', origen);
+      if (destino) params.append('destino', destino);
+
+      const res = await fetch(`/api/salidas?${params.toString()}`);
+      salidasGlobal = await res.json();
+
+      // Aislamiento Multi-Empresa en modos operativos (Llenador, Conductor, Empresa)
+      if (usuarioActual && usuarioActual.empresa_id && usuarioActual.rol !== 'superadmin' && modoActual !== 'pasajero') {
+        salidasGlobal = salidasGlobal.filter(s => Number(s.empresa_id) === Number(usuarioActual.empresa_id));
+      }
+      renderizarSalidas();
+      if (modoActual === 'conductor') renderizarVistaConductor();
+    }
+
+    // ==========================================
+    // VISTA CONDUCTOR: MAPA DE PASAJEROS Y GPS
+    // ==========================================
+    let mapaConductorInstancia = null;
+
+    function renderizarVistaConductor() {
+      const cont = document.getElementById('listaConductorSalidas');
+      const bloqueMapa = document.getElementById('bloqueMapaConductor');
+      const btnRutaCompleta = document.getElementById('btnRutaCompletaConductor');
+
+      if (salidasGlobal.length === 0) {
+        if (bloqueMapa) bloqueMapa.classList.add('hidden');
+        cont.innerHTML = `<div class="bg-white p-6 rounded-2xl text-center text-sm text-slate-500">No tienes salidas programadas en este momento.</div>`;
+        return;
+      }
+
+      // Recolectar puntos GPS de recojo de las salidas activas
+      const puntosGps = [];
+      salidasGlobal.forEach(s => {
+        (s.asientos_detalle || []).forEach(p => {
+          if (p.lat_recojo && p.lng_recojo) {
+            puntosGps.push({
+              lat: Number(p.lat_recojo),
+              lng: Number(p.lng_recojo),
+              asiento: p.numero_asiento,
+              nombre: p.nombre_pasajero,
+              ref: p.referencia_recojo || 'Sin referencia'
+            });
+          }
+        });
+      });
+
+      if (bloqueMapa && puntosGps.length > 0 && typeof L !== 'undefined') {
+        bloqueMapa.classList.remove('hidden');
+        setTimeout(() => {
+          if (mapaConductorInstancia) {
+            mapaConductorInstancia.remove();
+            mapaConductorInstancia = null;
+          }
+          mapaConductorInstancia = L.map('mapaConductor').setView([puntosGps[0].lat, puntosGps[0].lng], 14);
+          L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '&copy; OpenStreetMap'
+          }).addTo(mapaConductorInstancia);
+
+          const bounds = [];
+          puntosGps.forEach(pt => {
+            bounds.push([pt.lat, pt.lng]);
+            L.marker([pt.lat, pt.lng])
+              .addTo(mapaConductorInstancia)
+              .bindPopup(`<strong>Asiento #${pt.asiento} - ${pt.nombre}</strong><br><span style="font-size:11px;">Ref: ${pt.ref}</span>`);
+          });
+          if (bounds.length > 1) mapaConductorInstancia.fitBounds(bounds, { padding: [30, 30] });
+        }, 120);
+
+        if (btnRutaCompleta) {
+          const destinoFinal = `${puntosGps[puntosGps.length - 1].lat},${puntosGps[puntosGps.length - 1].lng}`;
+          const paradas = puntosGps.slice(0, -1).map(pt => `${pt.lat},${pt.lng}`).join('|');
+          const urlRuta = paradas
+            ? `https://www.google.com/maps/dir/?api=1&destination=${destinoFinal}&waypoints=${encodeURIComponent(paradas)}`
+            : `https://www.google.com/maps/dir/?api=1&destination=${destinoFinal}`;
+          btnRutaCompleta.href = urlRuta;
+          btnRutaCompleta.classList.remove('hidden');
+        }
+      } else if (bloqueMapa) {
+        bloqueMapa.classList.add('hidden');
+      }
+
+      cont.innerHTML = salidasGlobal.map(s => `
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-3 mb-3">
+            <div>
+              <span class="text-xs font-bold text-emerald-700">${s.empresa_nombre} • Placa ${s.placa}</span>
+              <h3 class="text-base font-extrabold text-slate-900">${s.origen} &rarr; ${s.destino}</h3>
+            </div>
+            <span class="text-xs font-bold px-2.5 py-1 rounded-full ${s.estado === 'en_ruta' ? 'bg-sky-100 text-sky-800' : 'bg-amber-100 text-amber-800'}">
+              ${s.estado === 'en_ruta' ? 'En Ruta' : 'Llenando'}
+            </span>
+          </div>
+
+          <p class="text-xs font-bold text-slate-600 uppercase mb-2">Pasajeros y Puntos de Recojo (${s.asientos_detalle.length}/${s.asientos_totales}):</p>
+          ${s.asientos_detalle.length === 0
+            ? `<p class="text-xs text-slate-400">Aún no hay pasajeros registrados en esta unidad.</p>`
+            : `<div class="space-y-2">
+                ${s.asientos_detalle.map(p => `
+                  <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div class="flex items-center gap-2">
+                        <p class="text-sm font-bold text-slate-800">Asiento #${p.numero_asiento}: ${p.nombre_pasajero}</p>
+                        <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${p.estado_pago === 'confirmado' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}">
+                          ${p.estado_pago === 'confirmado' ? 'PAGADO EN VENTANILLA ✓' : `COBRAR S/ ${Number(s.precio_asiento).toFixed(2)}`}
+                        </span>
+                      </div>
+                      <p class="text-xs text-slate-500 mt-0.5">Ref: ${p.referencia_recojo || 'Aborda en paradero'}</p>
+                    </div>
+                    ${p.lat_recojo && p.lng_recojo
+                      ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${p.lat_recojo},${p.lng_recojo}" target="_blank"
+                           class="bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold px-3 py-2 rounded-lg shadow-xs">
+                           Ir a Recoger (Maps)
+                         </a>`
+                      : `<span class="text-[11px] text-slate-400 bg-white px-2.5 py-1 rounded-lg border border-slate-200">Sin GPS (Paradero)</span>`
+                    }
+                  </div>
+                `).join('')}
+              </div>`
+          }
+        </div>
+      `).join('');
+    }
+
+    function toggleTransmisionGps() {
+      const btn = document.getElementById('btnTransmitirGps');
+      const banner = document.getElementById('estadoGpsConductor');
+
+      if (gpsWatchId !== null) {
+        navigator.geolocation.clearWatch(gpsWatchId);
+        gpsWatchId = null;
+        btn.textContent = 'Activar Mi GPS en Vivo';
+        btn.className = 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold px-4 py-2.5 rounded-xl text-xs transition shadow-sm';
+        banner.classList.add('hidden');
+        return;
+      }
+
+      if (!navigator.geolocation) return alert('Tu dispositivo no soporta GPS.');
+      if (salidasGlobal.length === 0) return alert('No hay ninguna salida activa para transmitir.');
+
+      const salidaActiva = salidasGlobal[0];
+      btn.textContent = 'Detener GPS';
+      btn.className = 'bg-red-500 hover:bg-red-600 text-white font-extrabold px-4 py-2.5 rounded-xl text-xs transition shadow-sm';
+      banner.classList.remove('hidden');
+
+      gpsWatchId = navigator.geolocation.watchPosition(
+        async (pos) => {
+          const lat = pos.coords.latitude;
+          const lng = pos.coords.longitude;
+          document.getElementById('coordsConductorTexto').textContent = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+          await fetch(`/api/salidas/${salidaActiva.id}/gps`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ lat, lng })
+          });
+        },
+        (err) => alert('Activa el permiso de ubicación en tu navegador: ' + err.message),
+        { enableHighAccuracy: true, maximumAge: 5000 }
+      );
+    }
+
+    // ==========================================
+    // RENDERIZADO DE TARJETAS CON FOTOS
+    // ==========================================
+    function renderizarSalidas() {
+      const contenedor = document.getElementById('listaSalidas');
+      const bloqueDemo = document.getElementById('bloqueDemo');
+      const contador = document.getElementById('contadorSalidas');
+
+      let filtradas = modoActual === 'pasajero'
+        ? salidasGlobal.filter(s => s.estado === 'llenando')
+        : [...salidasGlobal];
+
+      // Identificar la unidad más próxima a salir por cada ruta (ej. Tocache -> Tarapoto)
+      const proximaPorRuta = {};
+      filtradas.forEach(s => {
+        const libres = s.asientos_totales - s.asientos_ocupados;
+        if (s.estado === 'llenando' && libres > 0) {
+          const claveRuta = `${(s.origen || '').trim().toLowerCase()}|${(s.destino || '').trim().toLowerCase()}`;
+          const ocupacion = s.asientos_ocupados / (s.asientos_totales || 1);
+          const actual = proximaPorRuta[claveRuta];
+          if (
+            !actual ||
+            ocupacion > actual.ocupacion ||
+            (ocupacion === actual.ocupacion && Number(s.id) < Number(actual.id))
+          ) {
+            proximaPorRuta[claveRuta] = { id: s.id, ocupacion };
+          }
+        }
+      });
+
+      // En cartelera pública, ordenar primero las unidades próximas a salir
+      if (modoActual === 'pasajero') {
+        filtradas.sort((a, b) => {
+          const claveA = `${(a.origen || '').trim().toLowerCase()}|${(a.destino || '').trim().toLowerCase()}`;
+          const claveB = `${(b.origen || '').trim().toLowerCase()}|${(b.destino || '').trim().toLowerCase()}`;
+          const esProxA = proximaPorRuta[claveA]?.id === a.id ? 1 : 0;
+          const esProxB = proximaPorRuta[claveB]?.id === b.id ? 1 : 0;
+          if (esProxB !== esProxA) return esProxB - esProxA;
+          return (b.asientos_ocupados / (b.asientos_totales || 1)) - (a.asientos_ocupados / (a.asientos_totales || 1));
+        });
+      }
+
+      contador.textContent = `${filtradas.length} unidad(es)`;
+
+      if (salidasGlobal.length === 0) {
+        contenedor.innerHTML = '';
+        bloqueDemo.classList.remove('hidden');
+        return;
+      }
+
+      bloqueDemo.classList.add('hidden');
+      contenedor.innerHTML = filtradas.map(s => {
+        const libres = s.asientos_totales - s.asientos_ocupados;
+        const porcentaje = Math.round((s.asientos_ocupados / s.asientos_totales) * 100);
+        const claveRuta = `${(s.origen || '').trim().toLowerCase()}|${(s.destino || '').trim().toLowerCase()}`;
+        const esProximoASalir = s.estado === 'llenando' && libres > 0 && proximaPorRuta[claveRuta]?.id === s.id;
+        const esUrgente = libres === 1 && s.estado === 'llenando';
+
+        const etiquetasPago = [];
+        if (s.permite_pago_ventanilla) etiquetasPago.push('Ventanilla / Yape');
+        if (s.permite_pago_conductor) etiquetasPago.push('Pago al Conductor');
+
+        const listaPasajerosHtml = modoActual === 'llenador' && s.asientos_detalle.length > 0
+          ? `<div class="mt-3 pt-3 border-t border-slate-100 text-xs space-y-1.5">
+               <p class="font-bold text-slate-600">Manifiesto de pasajeros y pagos:</p>
+               ${s.asientos_detalle.map(a => `
+                 <div class="flex flex-wrap justify-between items-center gap-1.5 bg-slate-50 px-2.5 py-1.5 rounded-lg border border-slate-100">
+                   <div>
+                     <span><strong>#${a.numero_asiento}:</strong> ${a.nombre_pasajero}</span>
+                     <span class="ml-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded ${a.estado_pago === 'confirmado' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'}">
+                       ${a.estado_pago === 'confirmado' ? 'PAGADO ✓' : 'PENDIENTE'}
+                     </span>
+                   </div>
+                   <div class="flex items-center gap-1.5">
+                     ${a.comprobante_url ? `<button type="button" onclick="verComprobanteYape('${a.comprobante_url}')" class="text-[10px] font-bold bg-purple-100 text-purple-800 px-2 py-0.5 rounded-full hover:bg-purple-200">Ver Yape</button>` : ''}
+                     ${a.estado_pago !== 'confirmado' && a.receptor_pago === 'secretaria' ? `<button type="button" onclick="validarPagoReserva(${a.id}, 'confirmado')" class="text-[10px] font-bold bg-emerald-600 text-white px-2 py-0.5 rounded-full hover:bg-emerald-700">✓ Validar Pago</button>` : ''}
+                     ${a.codigo_rastreo ? `<a href="/rastreo/${a.codigo_rastreo}" target="_blank" class="text-[10px] underline text-sky-700 font-mono">${a.codigo_rastreo}</a>` : ''}
+                   </div>
+                 </div>
+               `).join('')}
+             </div>`
+          : '';
+
+        return `
+          <article class="bg-white rounded-2xl border ${esUrgente ? 'border-amber-400 ring-2 ring-amber-400/30' : (esProximoASalir ? 'border-emerald-400 ring-2 ring-emerald-500/20' : 'border-slate-200')} p-4 shadow-xs transition">
+            <div class="flex gap-3.5 items-start mb-3">
+              <!-- Foto del Vehículo -->
+              <img src="${s.vehiculo_foto || FALLBACK_AUTO}" alt="${s.modelo}" class="w-24 h-20 sm:w-28 sm:h-24 rounded-xl object-cover border border-slate-200 shrink-0 bg-slate-100" />
+
+              <div class="flex-1 min-w-0">
+                <div class="flex flex-wrap items-start justify-between gap-1">
+                  <div>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">${s.empresa_nombre}</span>
+                      ${esUrgente
+                      ? `<span class="ml-1.5 inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wide bg-amber-500 text-white px-2 py-0.5 rounded-full animate-pulse">⚡ ¡Último asiento!</span>`
+                      : (esProximoASalir
+                          ? `<span class="ml-1.5 inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wide bg-emerald-600 text-white px-2 py-0.5 rounded-full">🔥 Próximo a salir</span>`
+                          : '')}
+                    </div>
+                    <h2 class="text-base sm:text-lg font-extrabold text-slate-900 mt-1">${s.origen} &rarr; ${s.destino}</h2>
+                  </div>
+                  <div class="text-right">
+                    <span class="text-xl sm:text-2xl font-black text-slate-900">S/ ${Number(s.precio_asiento).toFixed(2)}</span>
+                  </div>
+                </div>
+
+                <p class="text-xs text-slate-500 mt-0.5">${s.modelo} • <strong>Placa ${s.placa}</strong></p>
+
+                <!-- Mini ficha del conductor -->
+                <div class="mt-2 flex items-center gap-2 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-100">
+                  <img src="${s.conductor_foto || FALLBACK_CHOFER}" alt="Conductor" class="w-7 h-7 rounded-full object-cover border border-emerald-400" />
+                  <div class="text-[11px] leading-tight truncate">
+                    <span class="font-bold text-slate-800">${s.conductor_nombre || 'Conductor asignado'}</span>
+                    <span class="text-slate-400 block">Licencia: ${s.conductor_licencia || 'Verificada'} • ${etiquetasPago.join(' / ')}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Barra de ocupación -->
+            <div class="mb-3">
+              <div class="flex justify-between text-xs font-semibold mb-1">
+                <span class="${esUrgente ? 'text-amber-600 font-bold' : 'text-slate-600'}">
+                  ${s.estado === 'en_ruta' ? 'En ruta' : (libres === 0 ? '¡Vehículo lleno!' : (esUrgente ? '¡Sale ya! Solo queda 1 asiento' : `Quedan ${libres} asientos libres`))}
+                </span>
+                <span class="text-slate-500">${s.asientos_ocupados} / ${s.asientos_totales} ocupados</span>
+              </div>
+              <div class="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
+                <div class="h-full ${esUrgente ? 'bg-amber-500' : 'bg-emerald-500'} transition-all duration-300" style="width: ${porcentaje}%"></div>
+              </div>
+            </div>
+
+            ${listaPasajerosHtml}
+
+            <div class="mt-3.5 flex flex-wrap gap-2">
+              ${s.estado === 'llenando' && libres > 0 ? `
+                <button onclick="abrirModalReserva(${s.id})" class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 px-4 rounded-xl text-sm transition">
+                  ${modoActual === 'pasajero' ? 'Ver Croquis y Elegir Asiento' : '+ Vender Asiento'}
+                </button>
+              ` : ''}
+
+              ${modoActual === 'llenador' && s.estado === 'llenando' ? `
+                <button onclick="abrirModalDespacho(${s.id})" class="bg-slate-900 hover:bg-slate-800 text-white font-bold py-2.5 px-4 rounded-xl text-sm transition">
+                  Liquidar y Despachar
+                </button>
+              ` : ''}
+
+              ${modoActual === 'llenador' && s.estado === 'en_ruta' ? `
+                <button onclick="marcarFinalizado(${s.id})" class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold py-2 px-4 rounded-xl text-xs transition">
+                  Marcar Llegada
+                </button>
+              ` : ''}
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    // ==========================================
+    // CROQUIS + GPS PASAJERO + RESERVA
+    // ==========================================
+    function abrirModalReserva(salidaId) {
+      const esLlenador = modoActual === 'llenador';
+      document.getElementById('bloqueModalidadRecojoLlenador').classList.toggle('hidden', !esLlenador);
+      document.getElementById('bloqueGpsDirectoPasajero').classList.toggle('hidden', esLlenador);
+      if (esLlenador) {
+        document.getElementById('selectModalidadLlenador').value = 'agencia';
+        cambiarModalidadLlenador();
+      }
+      salidaSeleccionada = salidasGlobal.find(s => s.id === salidaId);
+      asientosSeleccionados = [];
+      comprobanteYapeBase64 = null;
+      const prevYape = document.getElementById('previewCapturaYape');
+      if (prevYape) prevYape.classList.add('hidden');
+      const inpYape = document.getElementById('inputCapturaYape');
+      if (inpYape) inpYape.value = '';
+      const estYape = document.getElementById('estadoComprobanteTexto');
+      if (estYape) estYape.textContent = 'Sin archivo';
+      pasajeroLat = null;
+      pasajeroLng = null;
+      if (!salidaSeleccionada) return;
+
+      document.getElementById('modalEmpresa').textContent = salidaSeleccionada.empresa_nombre;
+      document.getElementById('modalRuta').textContent = `${salidaSeleccionada.origen} → ${salidaSeleccionada.destino}`;
+      document.getElementById('modalVehiculoFoto').src = salidaSeleccionada.vehiculo_foto || FALLBACK_AUTO;
+      document.getElementById('modalVehiculoPlaca').textContent = salidaSeleccionada.placa;
+      document.getElementById('modalVehiculoModelo').textContent = salidaSeleccionada.modelo;
+      document.getElementById('modalConductorFoto').src = salidaSeleccionada.conductor_foto || FALLBACK_CHOFER;
+      document.getElementById('modalConductorNombre').textContent = salidaSeleccionada.conductor_nombre || 'Conductor';
+      document.getElementById('modalConductorLic').textContent = `Lic: ${salidaSeleccionada.conductor_licencia || 'OK'}`;
+      document.getElementById('modalPrecioBtn').textContent = Number(salidaSeleccionada.precio_asiento).toFixed(2);
+      document.getElementById('inputNombrePasajero').value = '';
+      document.getElementById('inputReferenciaRecojo').value = '';
+      document.getElementById('textoGpsPasajero').classList.add('hidden');
+
+      const selReceptor = document.getElementById('inputReceptorPago');
+      let opcionesHtml = '';
+      if (salidaSeleccionada.permite_pago_ventanilla) opcionesHtml += `<option value="secretaria">Secretaria / Ventanilla</option>`;
+      if (salidaSeleccionada.permite_pago_conductor) opcionesHtml += `<option value="conductor">Directo al Conductor</option>`;
+      selReceptor.innerHTML = opcionesHtml;
+      actualizarOpcionesPago();
+
+      renderizarCroquisVehiculo();
+      actualizarResumenSeleccionFamiliar();
+      document.getElementById('modalReserva').classList.remove('hidden');
+    }
+
+    function cambiarModalidadLlenador() {
+        const mod = document.getElementById('selectModalidadLlenador').value;
+        const ayuda = document.getElementById('ayudaModalidadLlenador');
+        const refInput = document.getElementById('inputReferenciaLlenador');
+        if (mod === 'recojo_wa') {
+            ayuda.innerHTML = 'Al confirmar el asiento se abrirá <strong>WhatsApp</strong> con el enlace para que el pasajero envíe su GPS desde su propio celular.';
+            refInput.placeholder = 'Referencia dictada por teléfono (ej. Jr. Comercio 450)';
+        } else {
+            ayuda.innerHTML = 'El pasajero abordará directamente en la oficina o paradero de salida.';
+            refInput.placeholder = 'Nota opcional (ej. Llega 10 min antes)';
+        }
+    }
+    
+    function capturarUbicacionPasajero() {
+      const btn = document.getElementById('btnCapturarGps');
+      const txt = document.getElementById('textoGpsPasajero');
+      if (!navigator.geolocation) return alert('Tu navegador no soporta GPS.');
+
+      btn.textContent = 'Obteniendo GPS...';
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          pasajeroLat = pos.coords.latitude;
+          pasajeroLng = pos.coords.longitude;
+          btn.textContent = 'Ubicación Lista ✓';
+          txt.classList.remove('hidden');
+          txt.textContent = `GPS capturado (${pasajeroLat.toFixed(4)}, ${pasajeroLng.toFixed(4)}) — El conductor podrá abrir tu ubicación en Google Maps.`;
+        },
+        (err) => {
+          btn.textContent = 'Usar Mi GPS Actual';
+          alert('No se pudo obtener tu ubicación: ' + err.message);
+        },
+        { enableHighAccuracy: true }
+      );
+    }
+
+    function actualizarOpcionesPago() {
+      const receptor = document.getElementById('inputReceptorPago').value;
+      const selMetodo = document.getElementById('inputMetodoPago');
+      const infoBox = document.getElementById('infoPagoBox');
+      if (!salidaSeleccionada || !infoBox) return;
+
+      const cant = (typeof asientosSeleccionados !== 'undefined' && asientosSeleccionados.length > 0)
+        ? asientosSeleccionados.length
+        : 1;
+      const montoTotal = (Number(salidaSeleccionada.precio_asiento || 0) * cant).toFixed(2);
+
+      if (receptor === 'conductor') {
+        selMetodo.value = 'efectivo';
+        infoBox.className = 'mt-2.5 bg-amber-50 border border-amber-200 rounded-xl p-2.5 text-xs text-amber-900';
+        infoBox.innerHTML = `<strong>Pago al abordar:</strong> Cancelarás los <strong>S/ ${montoTotal}</strong> (${cant === 1 ? '1 asiento' : cant + ' asientos'}) directamente al conductor.`;
+      } else {
+        infoBox.className = 'mt-2.5 bg-purple-50 border border-purple-200 rounded-xl p-2.5 text-xs text-purple-900';
+        infoBox.innerHTML = `<strong>Pago a Secretaría / Empresa:</strong> Cancela <strong>S/ ${montoTotal}</strong> (${cant === 1 ? '1 asiento' : cant + ' asientos'}) por Yape/Plin o efectivo en ventanilla.`;
+      }
+    }
+
+    let asientosSeleccionados = [];
+    let comprobanteYapeBase64 = null;
+
+    function botonAsientoHtml(num, etiqueta, ocupadosMap) {
+      const ocupado = ocupadosMap.get(num);
+      if (ocupado) {
+        return `
+          <div class="p-2 rounded-xl bg-slate-100 border border-slate-200 text-center opacity-70 cursor-not-allowed">
+            <div class="text-xs font-extrabold text-slate-500">#${num} • ${etiqueta}</div>
+            <div class="text-[10px] text-slate-400 truncate">${ocupado.nombre_pasajero}</div>
+          </div>
+        `;
+      }
+      const activo = asientosSeleccionados.includes(num);
+      return `
+        <button type="button" onclick="seleccionarAsiento(${num})"
+          class="p-2 rounded-xl border text-center transition ${activo
+            ? 'bg-emerald-600 border-emerald-700 text-white shadow-sm ring-2 ring-emerald-400/40'
+            : 'bg-white hover:bg-emerald-50 border-slate-300 text-slate-800'}">
+          <div class="text-xs font-extrabold">#${num} • ${etiqueta}</div>
+          <div class="text-[10px] ${activo ? 'text-emerald-100 font-bold' : 'text-emerald-700'}">
+            ${activo ? '✓ Seleccionado' : 'Libre'}
+          </div>
+        </button>
+      `;
+    }
+
+    function renderizarCroquisVehiculo() {
+      const croquis = document.getElementById('croquisVehiculo');
+      const ocupadosMap = new Map(salidaSeleccionada.asientos_detalle.map(a => [a.numero_asiento, a]));
+      const total = salidaSeleccionada.asientos_totales;
+
+      let html = `
+        <div class="grid grid-cols-3 gap-2 items-center border-b border-dashed border-slate-200 pb-2.5 mb-2.5">
+          <div class="p-2 rounded-xl bg-slate-800 text-white text-center">
+            <div class="text-[10px] font-bold uppercase">Timón</div>
+            <div class="text-[9px] text-slate-400">Conductor</div>
+          </div>
+          <div class="text-center text-[10px] text-slate-400 font-semibold">Tablero</div>
+          ${botonAsientoHtml(1, 'Copiloto', ocupadosMap)}
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          ${botonAsientoHtml(2, 'Ventana', ocupadosMap)}
+          ${botonAsientoHtml(3, 'Medio', ocupadosMap)}
+          ${botonAsientoHtml(4, 'Ventana', ocupadosMap)}
+        </div>
+      `;
+
+      if (total > 4) {
+        html += `
+          <div class="grid grid-cols-3 gap-2 pt-2 mt-2 border-t border-slate-100">
+            ${botonAsientoHtml(5, 'Ventana', ocupadosMap)}
+            ${botonAsientoHtml(6, total >= 7 ? 'Medio' : 'Pasillo', ocupadosMap)}
+            ${botonAsientoHtml(7, 'Ventana', ocupadosMap)}
+          </div>
+        `;
+      }
+
+      if (total > 7) {
+        const extras = [];
+        for (let i = 8; i <= total; i++) {
+          extras.push(botonAsientoHtml(i, 'Asiento', ocupadosMap));
+        }
+        html += `<div class="grid grid-cols-3 gap-2 pt-2 mt-2 border-t border-slate-100">${extras.join('')}</div>`;
+      }
+
+      croquis.innerHTML = html;
+      actualizarResumenSeleccionFamiliar();
+    }
+
+    function seleccionarAsiento(num) {
+      const idx = asientosSeleccionados.indexOf(num);
+      if (idx >= 0) {
+        asientosSeleccionados.splice(idx, 1);
+      } else {
+        asientosSeleccionados.push(num);
+        asientosSeleccionados.sort((a, b) => a - b);
+      }
+      renderizarCroquisVehiculo();
+    }
+
+    function actualizarResumenSeleccionFamiliar() {
+      const croquis = document.getElementById('croquisVehiculo');
+      if (!croquis || !salidaSeleccionada) return;
+
+      let caja = document.getElementById('cajaReservaFamiliar');
+      if (!caja) {
+        caja = document.createElement('div');
+        caja.id = 'cajaReservaFamiliar';
+        caja.className = 'mt-3 p-3 rounded-xl bg-emerald-50/80 border border-emerald-200 text-xs space-y-2';
+        croquis.insertAdjacentElement('afterend', caja);
+      }
+
+      const precioUnit = Number(salidaSeleccionada.precio_asiento || 0);
+      const cant = asientosSeleccionados.length;
+
+      if (cant === 0) {
+        caja.innerHTML = `<p class="text-slate-600 font-semibold">Toca uno o varios asientos libres en el croquis para reservar (individual o familiar).</p>`;
+        const btnConfirmar = document.querySelector('#modalReserva button[onclick="confirmarReserva()"]');
+        if (btnConfirmar) btnConfirmar.textContent = `Confirmar Asiento (S/ ${precioUnit.toFixed(2)})`;
+        return;
+      }
+
+      const totalPagar = (precioUnit * cant).toFixed(2);
+      const acompanantesHtml = cant > 1
+        ? `<div class="pt-1.5 border-t border-emerald-200/80 space-y-1.5">
+             <p class="text-[11px] font-bold text-emerald-900">Nombres de acompañantes (opcional):</p>
+             ${asientosSeleccionados.slice(1).map((numAsiento, i) => `
+               <input type="text" data-asiento-acomp="${numAsiento}"
+                 placeholder="Pasajero asiento #${numAsiento} (ej. Familiar ${i + 2})"
+                 class="w-full px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-white text-xs" />
+             `).join('')}
+           </div>`
+        : '';
+
+      caja.innerHTML = `
+        <div class="flex items-center justify-between">
+          <span class="font-bold text-emerald-900">
+            ${cant === 1 ? `Asiento seleccionado: #${asientosSeleccionados[0]}` : `${cant} asientos seleccionados: #${asientosSeleccionados.join(', #')}`}
+          </span>
+          <span class="text-sm font-black text-emerald-800">Total: S/ ${totalPagar}</span>
+        </div>
+        ${acompanantesHtml}
+      `;
+      const btnConfirmar = document.querySelector('#modalReserva button[onclick="confirmarReserva()"]');
+      if (btnConfirmar) {
+        btnConfirmar.textContent = cant === 1
+          ? `Confirmar Asiento (S/ ${totalPagar})`
+          : `Confirmar ${cant} Asientos (S/ ${totalPagar})`;
+      }
+      actualizarOpcionesPago()
+    }
+
+    function cerrarModal() {
+      document.getElementById('modalReserva').classList.add('hidden');
+    }
+
+    async function confirmarReserva() {
+      const nombre = document.getElementById('inputNombrePasajero').value.trim();
+      if (!nombre) return alert('Ingresa el nombre del pasajero titular.');
+      if (!asientosSeleccionados || asientosSeleccionados.length === 0) {
+        return alert('Selecciona al menos un asiento en el croquis.');
+      }
+
+      const esllenador = modoActual === 'llenador';
+      const modalidadLlenador = esllenador ? document.getElementById('selectModalidadLlenador').value : 'app';
+      const telLlenador = esllenador ? document.getElementById('inputTelefonoLlenador').value.trim() : '';
+
+      if (esllenador && modalidadLlenador === 'recojo_wa' && !telLlenador) {
+        return alert('Ingresa el número de WhatsApp del pasajero para enviarle el enlace de ubicación.');
+      }
+
+      // Armar lista de asientos con nombres de acompañantes si los escribieron
+      const asientosPayload = asientosSeleccionados.map((num, idx) => {
+        if (idx === 0) return { numero_asiento: num, nombre_pasajero: nombre };
+        const inpAcomp = document.querySelector(`[data-asiento-acomp="${num}"]`);
+        const nomAcomp = inpAcomp ? inpAcomp.value.trim() : '';
+        return {
+          numero_asiento: num,
+          nombre_pasajero: nomAcomp || `${nombre} (Acomp. #${idx + 1})`
+        };
+      });
+
+      const payload = {
+        salida_id: salidaSeleccionada.id,
+        nombre_pasajero: nombre,
+        telefono_pasajero: telLlenador || null,
+        numero_asiento: asientosSeleccionados[0],
+        asientos: asientosPayload,
+        origen_venta: esllenador ? 'paradero' : 'app',
+        receptor_pago: document.getElementById('inputReceptorPago').value,
+        metodo_pago: document.getElementById('inputMetodoPago').value,
+        lat_recojo: esllenador ? null : pasajeroLat,
+        lng_recojo: esllenador ? null : pasajeroLng,
+        referencia_recojo: esllenador
+          ? (document.getElementById('inputReferenciaLlenador').value.trim() || (modalidadLlenador === 'recojo_wa' ? 'Recojo por WhatsApp' : 'En paradero'))
+          : document.getElementById('inputReferenciaRecojo').value.trim(),
+        comprobante_url: comprobanteYapeBase64
+      };
+
+      const res = await fetch('/api/reservas', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      const data = await res.json();
+      if (!res.ok) return alert(data.error || 'Error al reservar');
+
+      const asientosTexto = asientosSeleccionados.map(n => `#${n}`).join(', ');
+      cerrarModal();
+      cargarSalidas();
+
+      if (esllenador && modalidadLlenador === 'recojo_wa') {
+        const linkRecojo = `${window.location.origin}/confirmar_recojo/${data.reserva.codigo_rastreo}`;
+        const telLimpio = telLlenador.replace(/\D/g, '');
+        const telWa = telLimpio.startsWith('51') ? telLimpio : `51${telLimpio}`;
+        const msg = encodeURIComponent(
+          `Hola ${nombre}, tu reserva (${asientosTexto}) en *ViajaYa* (${data.viaje.origen} → ${data.viaje.destino}) está lista.\n\n` +
+          `Envíanos tu punto exacto de recojo tocando este enlace:\n${linkRecojo}`
+        );
+        window.open(`https://wa.me/${telWa}?text=${msg}`, '_blank');
+      } else {
+        mostrarTicketWhatsapp(data.reserva, data.viaje);
+      }
+    }
+
+    function mostrarTicketWhatsapp(reserva, viaje) {
+      const urlRastreo = `${window.location.origin}/rastreo/${reserva.codigo_rastreo}`;
+      const asientosLabel = Array.isArray(reserva.asientos_lista) && reserva.asientos_lista.length > 1
+        ? `Asientos ${reserva.asientos_lista.map(n => '#' + n).join(', ')} (${reserva.cantidad_asientos} pasajes - Total S/ ${Number(reserva.monto_total).toFixed(2)})`
+        : `Asiento #${reserva.numero_asiento}`;
+
+      const mensajeWa = encodeURIComponent(
+        `Hola, ya reservé mi viaje en *ViajaYa*.\n` +
+        `Pasajero: ${reserva.nombre_pasajero} (${asientosLabel})\n` +
+        `Ruta: ${viaje.origen} → ${viaje.destino}\n` +
+        `Empresa: ${viaje.empresa_nombre}\n` +
+        `Vehículo: ${viaje.modelo} (Placa ${viaje.placa})\n` +
+        `Conductor: ${viaje.conductor_nombre || 'Asignado'}\n\n` +
+        `Sigue mi ubicación y datos del viaje en vivo aquí:\n${urlRastreo}`
+      );
+
+      document.getElementById('ticketDetalleSub').textContent = `${viaje.empresa_nombre} • ${viaje.origen} → ${viaje.destino}`;
+      document.getElementById('ticketCodigo').textContent = reserva.codigo_rastreo;
+      document.getElementById('ticketPasajero').textContent = `${reserva.nombre_pasajero} (${asientosLabel})`;
+      document.getElementById('ticketVehiculo').textContent = `${viaje.modelo} (${viaje.placa})`;
+      document.getElementById('ticketConductor').textContent = viaje.conductor_nombre || 'Asignado';
+      document.getElementById('btnCompartirWhatsapp').href = `https://wa.me/?text=${mensajeWa}`;
+      document.getElementById('btnVerRastreoDirecto').href = urlRastreo;
+
+      document.getElementById('modalTicket').classList.remove('hidden');
+    }
+
+    function cerrarModalTicket() {
+      document.getElementById('modalTicket').classList.add('hidden');
+    }
+
+    // ==========================================
+    // LIQUIDACIÓN CONDUCTOR Y DESPACHO
+    // ==========================================
+    function abrirModalDespacho(salidaId) {
+      salidaDespachoActual = salidasGlobal.find(s => s.id === salidaId);
+      if (!salidaDespachoActual) return;
+
+      const s = salidaDespachoActual;
+      calcComisionLlenador = 0;
+      if (s.cobra_comision_llenador) {
+        calcComisionLlenador = s.tipo_comision_llenador === 'por_pasajero'
+          ? Number(s.monto_comision_llenador) * s.asientos_ocupados
+          : Number(s.monto_comision_llenador);
+      }
+      calcDerechoSalida = s.cobra_derecho_salida ? Number(s.monto_derecho_salida) : 0;
+
+      document.getElementById('despachoSubtitulo').textContent = `${s.empresa_nombre} • ${s.origen} → ${s.destino} (${s.placa})`;
+      document.getElementById('despachoPasajeros').textContent = `${s.asientos_ocupados} de ${s.asientos_totales}`;
+      document.getElementById('despachoComisionLlenador').textContent = `S/ ${calcComisionLlenador.toFixed(2)}`;
+      document.getElementById('despachoDerechoSalida').textContent = `S/ ${calcDerechoSalida.toFixed(2)}`;
+      document.getElementById('despachoTotalConductor').textContent = `S/ ${(calcComisionLlenador + calcDerechoSalida).toFixed(2)}`;
+      document.getElementById('modalDespacho').classList.remove('hidden');
+    }
+
+    function cerrarModalDespacho() {
+      document.getElementById('modalDespacho').classList.add('hidden');
+    }
+
+    async function confirmarDespachoUnidad() {
+      const pagada = document.getElementById('checkLiquidacionPagada').checked;
+      await fetch(`/api/salidas/${salidaDespachoActual.id}/estado`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          estado: 'en_ruta',
+          comision_llenador_cobrada: calcComisionLlenador,
+          derecho_salida_cobrado: calcDerechoSalida,
+          liquidacion_pagada: pagada
+        })
+      });
+      cerrarModalDespacho();
+      cargarSalidas();
+    }
+
+    async function marcarFinalizado(id) {
+      await fetch(`/api/salidas/${id}/estado`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ estado: 'finalizado' })
+      });
+      cargarSalidas();
+    }
+
+    // ==========================================
+    // CATÁLOGO Y CONFIGURACIÓN DE EMPRESA
+    // ==========================================
+    async function cargarCatalogo(paraConfig = false) {
+      const res = await fetch('/api/catalogo');
+      catalogoGlobal = await res.json();
+
+      // Filtrar catálogo estrictamente a la empresa del usuario logueado (excepto superadmin)
+      if (usuarioActual && usuarioActual.empresa_id && usuarioActual.rol !== 'superadmin') {
+        catalogoGlobal.empresas = catalogoGlobal.empresas.filter(
+            e => Number(e.id) === Number(usuarioActual.empresa_id)
+        );
+      }
+        
+      const selEmp = document.getElementById('selectEmpresa');
+      selEmp.innerHTML = catalogoGlobal.empresas.map(e => `<option value="${e.id}">${e.nombre}</option>`).join('');
+      filtrarCatalogoEmpresa();
+
+      if (paraConfig) {
+        const cfgSel = document.getElementById('cfgSelectEmpresa');
+        cfgSel.innerHTML = catalogoGlobal.empresas.map(e => `<option value="${e.id}">${e.nombre} (${e.ciudad_base})</option>`).join('');
+        cargarFormConfigEmpresa();
+      }
+    }
+
+    function filtrarCatalogoEmpresa() {
+      const empId = Number(document.getElementById('selectEmpresa').value);
+      const rutasEmp = catalogoGlobal.rutas.filter(r => r.empresa_id === empId);
+      const vehEmp = catalogoGlobal.vehiculos.filter(v => v.empresa_id === empId);
+
+      document.getElementById('selectRuta').innerHTML = rutasEmp.map(r => `<option value="${r.id}">${r.origen} → ${r.destino} (S/ ${r.precio_asiento})</option>`).join('');
+      document.getElementById('selectVehiculo').innerHTML = vehEmp.map(v => `<option value="${v.id}">${v.placa} - ${v.modelo} (${v.capacidad_asientos} as.)</option>`).join('');
+    }
+
+    function cargarFormConfigEmpresa() {
+      const empId = Number(document.getElementById('cfgSelectEmpresa').value);
+      const emp = catalogoGlobal.empresas.find(e => e.id === empId);
+      if (!emp) return;
+      cargarPerfilEmpresaEnFormulario(emp);  
+      document.getElementById('cfgPagoVentanilla').checked = emp.permite_pago_ventanilla;
+      document.getElementById('cfgPagoConductor').checked = emp.permite_pago_conductor;
+      document.getElementById('cfgCobraLlenador').checked = emp.cobra_comision_llenador;
+      document.getElementById('cfgTipoLlenador').value = emp.tipo_comision_llenador || 'fijo';
+      document.getElementById('cfgMontoLlenador').value = emp.monto_comision_llenador;
+      document.getElementById('cfgCobraDerecho').checked = emp.cobra_derecho_salida;
+      document.getElementById('cfgMontoDerecho').value = emp.monto_derecho_salida;
+      const condEmp = (catalogoGlobal.conductores || []).filter(c => c.empresa_id === empId);
+      document.getElementById('newVehConductor').innerHTML =
+        `<option value="">-- Asignar Conductor --</option>` +
+        condEmp.map(c => `<option value="${c.id}">${c.nombre_completo} (${c.licencia_conducir || 'Sin lic.'})</option>`).join('');
+      const vehEmp = (catalogoGlobal.vehiculos || []).filter(v => v.empresa_id === empId);
+      const listaFlota = document.getElementById('listaFlotaEmpresa');
+      if (listaFlota) {
+        listaFlota.innerHTML = vehEmp.length === 0
+          ? `<p class="text-xs text-slate-400">Aún no hay vehículos registrados en esta empresa.</p>`
+          : vehEmp.map(v => `
+              <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                <div class="flex items-center gap-2.5">
+                  <img src="${v.foto_url || FALLBACK_AUTO}" class="w-12 h-10 rounded-lg object-cover bg-slate-200" />
+                  <div>
+                    <p class="text-xs font-extrabold text-slate-900">${v.placa} — ${v.modelo}</p>
+                    <p class="text-[11px] text-slate-500">${v.capacidad_asientos} asientos</p>
+                  </div>
+                </div>
+                <div class="flex items-center gap-2">
+               <select onchange="asignarConductorVehiculo(${v.id}, this.value)"
+                 class="px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold">
+                 <option value="">-- Sin conductor asignado --</option>
+                 ${condEmp.map(c => `<option value="${c.id}" ${v.conductor_id === c.id ? 'selected' : ''}>${c.nombre_completo} (${c.licencia_conducir || 'OK'})</option>`).join('')}
+               </select>
+               <button onclick="eliminarVehiculo(${v.id}, '${v.placa}')"
+                 class="px-2.5 py-1.5 rounded-xl bg-red-100 hover:bg-red-200 text-red-700 text-xs font-bold">
+                 Eliminar
+               </button>
+             </div>
+              </div>
+            `).join('');
+      }
+      const listaCond = document.getElementById('listaConductoresEmpresa');
+      if (listaCond) {
+        listaCond.innerHTML = condEmp.length === 0
+          ? `<p class="text-xs text-slate-400">Aún no hay conductores registrados en esta empresa.</p>`
+          : condEmp.map(c => `
+              <div class="flex items-center justify-between gap-2 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                <div class="flex items-center gap-2.5">
+                  <img src="${c.foto_url || FALLBACK_CHOFER}" class="w-10 h-10 rounded-full object-cover bg-slate-200" />
+                  <div>
+                    <p class="text-xs font-extrabold text-slate-900">${c.nombre_completo}</p>
+                    <p class="text-[11px] text-slate-500">Cel: ${c.telefono} • Lic: ${c.licencia_conducir || 'N/A'}</p>
+                  </div>
+                </div>
+                <button onclick="eliminarConductor(${c.id}, '${c.nombre_completo}')"
+                  class="px-2.5 py-1.5 rounded-xl bg-red-100 hover:bg-red-200 text-red-700 text-xs font-bold">
+                  Eliminar
+                </button>
+              </div>
+            `).join('');
+      }  
+    }
+
+    let mapaEditEmpObj = null;
+    let marcadorEditEmpObj = null;
+    let editEmpLat = -8.1886;
+    let editEmpLng = -76.5125;
+
+    function poblarUbigeoEditEmp(paisSel, regSel, provSel, distSel) {
+      const selPais = document.getElementById('editEmpPais');
+      const selReg = document.getElementById('editEmpRegion');
+      const selProv = document.getElementById('editEmpProvincia');
+      if (!selPais || !selReg || !selProv) return;
+
+      selPais.value = paisSel || 'Perú';
+
+      // Reutiliza UBIGEO_PERU si existe en el script, con respaldo completo de San Martín
+      const ubigeo = (typeof UBIGEO_PERU !== 'undefined') ? UBIGEO_PERU : {
+        'San Martín': {
+          'Huallaga': ['Saposoa', 'Alto Saposoa', 'El Eslabón', 'Piscoyacu', 'Sacanche', 'Tingo de Saposoa'],
+          'Tocache': ['Tocache', 'Nuevo Progreso', 'Pólvora', 'Shunte', 'Uchiza'],
+          'Mariscal Cáceres': ['Juanjuí', 'Campanilla', 'Huicungo', 'Pachiza', 'Pajarillo'],
+          'San Martín': ['Tarapoto', 'Morales', 'La Banda de Shilcayo', 'Cacatachi', 'Juan Guerra'],
+          'Moyobamba': ['Moyobamba', 'Calzada', 'Habana', 'Jepelacio', 'Soritor', 'Yantalo'],
+          'Rioja': ['Rioja', 'Nueva Cajamarca', 'Pardo Miguel', 'Elías Soplín Vargas'],
+          'Lamas': ['Lamas', 'Tabalosos', 'Alonso de Alvarado'],
+          'Picota': ['Picota', 'Caspisapa', 'Pilluana', 'Pucacaca'],
+          'Bellavista': ['Bellavista', 'Alto Biavo', 'Bajo Biavo', 'San Rafael'],
+          'El Dorado': ['San José de Sisa', 'Agua Blanca', 'Shatoja']
+        }
+      };
+
+      const regiones = Object.keys(ubigeo);
+      selReg.innerHTML = regiones.map(r => `<option value="${r}">${r}</option>`).join('');
+      if (regSel && regiones.includes(regSel)) selReg.value = regSel;
+
+      actualizarProvinciasEditEmp(provSel, distSel);
+    }
+
+    function actualizarProvinciasEditEmp(provPreferida = null, distPreferido = null) {
+      const ubigeo = (typeof UBIGEO_PERU !== 'undefined') ? UBIGEO_PERU : {};
+      const reg = document.getElementById('editEmpRegion').value;
+      const selProv = document.getElementById('editEmpProvincia');
+      const provincias = ubigeo[reg] ? Object.keys(ubigeo[reg]) : ['Huallaga', 'Tocache', 'San Martín'];
+      selProv.innerHTML = provincias.map(p => `<option value="${p}">${p}</option>`).join('');
+      if (provPreferida && provincias.includes(provPreferida)) selProv.value = provPreferida;
+      actualizarDistritosEditEmp(distPreferido);
+    }
+
+    function actualizarDistritosEditEmp(distPreferido = null) {
+      const ubigeo = (typeof UBIGEO_PERU !== 'undefined') ? UBIGEO_PERU : {};
+      const reg = document.getElementById('editEmpRegion').value;
+      const prov = document.getElementById('editEmpProvincia').value;
+      const dl = document.getElementById('listaDistritosEditEmp');
+      const distritos = (ubigeo[reg] && ubigeo[reg][prov]) ? ubigeo[reg][prov] : [];
+      if (dl) {
+        dl.innerHTML = distritos.map(d => `<option value="${d}">`).join('');
+      }
+      if (distPreferido) {
+        document.getElementById('editEmpCiudad').value = distPreferido;
+      }
+    }
+
+    async function centrarMapaEditEmpresa() {
+      const pais = document.getElementById('editEmpPais').value || 'Perú';
+      const region = document.getElementById('editEmpRegion').value || '';
+      const provincia = document.getElementById('editEmpProvincia').value || '';
+      const distrito = document.getElementById('editEmpCiudad').value.trim();
+      const direccion = document.getElementById('editEmpDir').value.trim();
+
+      if (!distrito && !provincia) return;
+
+      const consultas = [
+        [direccion, distrito, provincia, region, pais].filter(Boolean).join(', '),
+        [distrito, provincia, region, pais].filter(Boolean).join(', '),
+        [distrito, pais].filter(Boolean).join(', ')
+      ];
+
+      for (const q of consultas) {
+        try {
+          const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`);
+          const data = await res.json();
+          if (data && data.length > 0) {
+            editEmpLat = Number(data[0].lat);
+            editEmpLng = Number(data[0].lon);
+            document.getElementById('editEmpCoordsText').textContent = `${editEmpLat.toFixed(5)}, ${editEmpLng.toFixed(5)}`;
+            if (mapaEditEmpObj && marcadorEditEmpObj) {
+              mapaEditEmpObj.setView([editEmpLat, editEmpLng], direccion ? 16 : 14);
+              marcadorEditEmpObj.setLatLng([editEmpLat, editEmpLng]);
+            }
+            break;
+          }
+        } catch (e) { /* continuar con siguiente consulta */ }
+      }
+    }
+
+    function cargarPerfilEmpresaEnFormulario(emp) {
+      if (!emp) return;
+      document.getElementById('editEmpNombre').value = emp.nombre || '';
+      document.getElementById('editEmpRuc').value = emp.ruc || '';
+      document.getElementById('editEmpTel').value = emp.telefono_central || '';
+      document.getElementById('editEmpYape').value = emp.yape_numero || '';
+      document.getElementById('editEmpDir').value = emp.direccion_paradero || '';
+
+      poblarUbigeoEditEmp(emp.pais || 'Perú', emp.region || 'San Martín', emp.provincia || '', emp.ciudad_base || '');
+
+      const tieneGpsGuardado = Boolean(emp.lat_base && emp.lng_base);
+      editEmpLat = tieneGpsGuardado ? Number(emp.lat_base) : -8.1886;
+      editEmpLng = tieneGpsGuardado ? Number(emp.lng_base) : -76.5125;
+      document.getElementById('editEmpCoordsText').textContent = `${editEmpLat.toFixed(5)}, ${editEmpLng.toFixed(5)}`;
+
+      setTimeout(() => {
+        const cont = document.getElementById('mapaEditarEmpresa');
+        if (!cont) return;
+        if (!mapaEditEmpObj) {
+          mapaEditEmpObj = L.map('mapaEditarEmpresa').setView([editEmpLat, editEmpLng], 15);
+          L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '&copy; OpenStreetMap'
+          }).addTo(mapaEditEmpObj);
+
+          marcadorEditEmpObj = L.marker([editEmpLat, editEmpLng], { draggable: true })
+            .addTo(mapaEditEmpObj)
+            .bindPopup('Paradero de tu empresa')
+            .openPopup();
+
+          marcadorEditEmpObj.on('dragend', () => {
+            const pos = marcadorEditEmpObj.getLatLng();
+            editEmpLat = pos.lat;
+            editEmpLng = pos.lng;
+            document.getElementById('editEmpCoordsText').textContent = `${editEmpLat.toFixed(5)}, ${editEmpLng.toFixed(5)}`;
+          });
+        } else {
+          mapaEditEmpObj.invalidateSize();
+          mapaEditEmpObj.setView([editEmpLat, editEmpLng], 15);
+          marcadorEditEmpObj.setLatLng([editEmpLat, editEmpLng]);
+        }
+
+        // Si la empresa se registró desde el modal rápido y aún no tiene GPS guardado, saltar directo a su distrito (ej. Sacanche)
+        if (!tieneGpsGuardado && emp.ciudad_base) {
+          centrarMapaEditEmpresa();
+        }
+      }, 250);
+    }
+
+    function usarMiGpsEnPerfilEmpresa() {
+      if (!navigator.geolocation) return alert('Tu navegador no soporta GPS.');
+      navigator.geolocation.getCurrentPosition((pos) => {
+        editEmpLat = pos.coords.latitude;
+        editEmpLng = pos.coords.longitude;
+        document.getElementById('editEmpCoordsText').textContent = `${editEmpLat.toFixed(5)}, ${editEmpLng.toFixed(5)}`;
+        if (mapaEditEmpObj && marcadorEditEmpObj) {
+          mapaEditEmpObj.setView([editEmpLat, editEmpLng], 17);
+          marcadorEditEmpObj.setLatLng([editEmpLat, editEmpLng]);
+        }
+      }, () => alert('Activa el permiso de ubicación en tu navegador.'));
+    }
+
+    async function guardarPerfilEmpresa() {
+      const empId = Number(document.getElementById('cfgSelectEmpresa').value);
+      if (!empId) return alert('No hay empresa seleccionada.');
+
+      const payload = {
+        nombre: document.getElementById('editEmpNombre').value.trim(),
+        ruc: document.getElementById('editEmpRuc').value.trim(),
+        pais: document.getElementById('editEmpPais').value,
+        region: document.getElementById('editEmpRegion').value,
+        provincia: document.getElementById('editEmpProvincia').value,
+        ciudad_base: document.getElementById('editEmpCiudad').value.trim(),
+        telefono_central: document.getElementById('editEmpTel').value.trim(),
+        yape_numero: document.getElementById('editEmpYape').value.trim(),
+        direccion_paradero: document.getElementById('editEmpDir').value.trim(),
+        lat_base: editEmpLat,
+        lng_base: editEmpLng
+      };
+
+      if (!payload.nombre || !payload.ciudad_base) {
+        return alert('El nombre comercial y el distrito/ciudad base son obligatorios.');
+      }
+
+      const res = await fetch(`/api/empresas/${empId}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${tokenActual}`
+        },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) return alert(data.error || 'No se pudieron guardar los cambios.');
+
+      alert('¡Ubicación y datos de tu empresa guardados correctamente!');
+      cargarCatalogo(true);
+    }
+    async function asignarConductorVehiculo(vehiculoId, conductorId) {
+      const res = await fetch(`/api/vehiculos/${vehiculoId}/conductor`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ conductor_id: conductorId ? Number(conductorId) : null })
+      });
+      if (res.ok) {
+        alert('✅ Conductor asignado al vehículo.');
+        cargarCatalogo(true);
+        cargarSalidas();
+      }
+    }
+
+    async function eliminarVehiculo(vehiculoId, placa) {
+      if (!confirm(`¿Seguro que deseas eliminar el vehículo ${placa} de tu flota?`)) return;
+      const res = await fetch(`/api/vehiculos/${vehiculoId}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (!res.ok) return alert(data.error || 'No se pudo eliminar el vehículo');
+      cargarCatalogo(true);
+      cargarSalidas();
+    }
+    
+    async function eliminarConductor(conductorId, nombre) {
+      if (!confirm(`¿Seguro que deseas eliminar al conductor ${nombre}?`)) return;
+      const res = await fetch(`/api/conductores/${conductorId}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (!res.ok) return alert(data.error || 'No se pudo eliminar el conductor');
+      cargarCatalogo(true);
+      cargarSalidas();
+    }
+
+    async function subirImagenCloudinary(inputId) {
+      const fileInput = document.getElementById(inputId);
+      if (!fileInput || !fileInput.files || fileInput.files.length === 0) return null;
+
+      const formData = new FormData();
+      formData.append('imagen', fileInput.files[0]);
+
+      const res = await fetch('/api/upload', { method: 'POST', body: formData });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Error subiendo foto');
+      return data.url;
+    }
+
+    // ==========================================
+    // UBIGEO PERÚ + MAPA INTERACTIVO DE PARADERO
+    // ==========================================
+    const UBIGEO_PERU = {
+      'San Martín': {
+        'Tocache': ['Tocache', 'Uchiza', 'Nuevo Progreso', 'Pólvora', 'Shunte'],
+        'Mariscal Cáceres': ['Juanjuí', 'Campanilla', 'Huicungo', 'Pachiza', 'Pajarillo'],
+        'San Martín': ['Tarapoto', 'Morales', 'La Banda de Shilcayo', 'Sauce', 'Cacatachi'],
+        'Moyobamba': ['Moyobamba', 'Soritor', 'Calzada', 'Habana', 'Yantaló'],
+        'Rioja': ['Rioja', 'Nueva Cajamarca', 'Pardo Miguel (Naranjos)', 'Elías Soplín Vargas'],
+        'Bellavista': ['Bellavista', 'Alto Biavo', 'Bajo Biavo', 'San Rafael'],
+        'Picota': ['Picota', 'Caspisapa', 'Pilluana', 'Pucacaca'],
+        'Lamas': ['Lamas', 'Tabalosos', 'Cuñumbuqui', 'Zapatero'],
+        'Huallaga': ['Saposoa', 'Alto Saposoa', 'Piscoyacu'],
+        'El Dorado': ['San José de Sisa', 'Agua Blanca', 'Shatoja']
+      },
+      'Huánuco': {
+        'Leoncio Prado': ['Rupa-Rupa (Tingo María)', 'Castillo Grande', 'Luyando', 'José Crespo y Castillo (Aucayacu)', 'Pueblo Nuevo'],
+        'Huánuco': ['Huánuco', 'Amarilis', 'Pillco Marca', 'Santa María del Valle'],
+        'Marañón': ['Huacrachuco', 'Cholón', 'La Morada', 'Santa Rosa de Alto Yanajanca']
+      },
+      'La Libertad': {
+        'Trujillo': ['Trujillo', 'El Porvenir', 'Florencia de Mora', 'Huanchaco', 'La Esperanza', 'Moche', 'Víctor Larco'],
+        'Pataz': ['Tayabamba', 'Parcoy', 'Buldibuyo', 'Chilia', 'Huancaspata'],
+        'Sánchez Carrión': ['Huamachuco', 'Chugay', 'Sarín']
+      },
+      'Ucayali': {
+        'Coronel Portillo': ['Callería (Pucallpa)', 'Yarinacocha', 'Manantay', 'Campo Verde'],
+        'Padre Abad': ['Padre Abad (Aguaytía)', 'Irázola', 'Curimaná']
+      },
+      'Amazonas': {
+        'Chachapoyas': ['Chachapoyas', 'Leimebamba'],
+        'Bagua': ['Bagua', 'La Peca', 'Imaza'],
+        'Utcubamba': ['Bagua Grande', 'Cajaruro', 'Cumba']
+      },
+      'Lima': {
+        'Lima': ['Lima', 'San Juan de Lurigancho', 'San Martín de Porres', 'Ate', 'Comas', 'Villa El Salvador', 'La Victoria'],
+        'Huaura': ['Huacho', 'Huaura', 'Sayán'],
+        'Cañete': ['San Vicente de Cañete', 'Imperial', 'Mala']
+      },
+      'Junín': {
+        'Huancayo': ['Huancayo', 'El Tambo', 'Chilca'],
+        'Chanchamayo': ['Chanchamayo (La Merced)', 'Perené', 'Pichanaqui', 'San Ramón'],
+        'Satipo': ['Satipo', 'Mazamari', 'Pangoa']
+      },
+      'Cusco': { 'Cusco': ['Cusco', 'San Sebastián', 'Wanchaq'], 'La Convención': ['Santa Ana (Quillabamba)', 'Echarate'] },
+      'Arequipa': { 'Arequipa': ['Arequipa', 'Cerro Colorado', 'Paucarpata'], 'Camaná': ['Camaná'] },
+      'Piura': { 'Piura': ['Piura', 'Castilla', 'Catacaos'], 'Sullana': ['Sullana'] },
+      'Loreto': { 'Maynas': ['Iquitos', 'Punchana', 'Belén', 'San Juan Bautista'], 'Alto Amazonas': ['Yurimaguas'] },
+      'Cajamarca': { 'Cajamarca': ['Cajamarca', 'Baños del Inca'], 'Jaén': ['Jaén'] },
+      'Ancash': { 'Huaraz': ['Huaraz', 'Independencia'], 'Santa': ['Chimbote', 'Nuevo Chimbote'] },
+      'Puno': { 'Puno': ['Puno'], 'San Román': ['Juliaca'] },
+      'Lambayeque': { 'Chiclayo': ['Chiclayo', 'José Leonardo Ortiz', 'La Victoria'] },
+      'Ica': { 'Ica': ['Ica'], 'Chincha': ['Chincha Alta'], 'Pisco': ['Pisco'] },
+      'Ayacucho': { 'Huamanga': ['Ayacucho', 'San Juan Bautista'] },
+      'Pasco': { 'Pasco': ['Chaupimarca'], 'Oxapampa': ['Oxapampa', 'Villa Rica'] },
+      'Tacna': { 'Tacna': ['Tacna'] },
+      'Tumbes': { 'Tumbes': ['Tumbes'] },
+      'Moquegua': { 'Mariscal Nieto': ['Moquegua'], 'Ilo': ['Ilo'] },
+      'Madre de Dios': { 'Tambopata': ['Tambopata (Puerto Maldonado)'] },
+      'Apurímac': { 'Abancay': ['Abancay'], 'Andahuaylas': ['Andahuaylas'] },
+      'Huancavelica': { 'Huancavelica': ['Huancavelica'] },
+      'Callao': { 'Callao': ['Callao', 'Ventanilla'] }
+    };
+
+    let mapaEmpresaObj = null;
+    let marcadorEmpresaObj = null;
+    let empresaLat = -8.1886;
+    let empresaLng = -76.5125;
+
+    function inicializarUbigeoYMapaEmpresa() {
+      const selReg = document.getElementById('newEmpRegion');
+      if (!selReg) return;
+      selReg.innerHTML = Object.keys(UBIGEO_PERU).map(r => `<option value="${r}" ${r === 'San Martín' ? 'selected' : ''}>${r}</option>`).join('');
+      actualizarProvincias();
+
+      setTimeout(() => {
+        if (!mapaEmpresaObj) {
+          mapaEmpresaObj = L.map('mapaEmpresaBase').setView([empresaLat, empresaLng], 15);
+          L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '&copy; OpenStreetMap'
+          }).addTo(mapaEmpresaObj);
+
+          marcadorEmpresaObj = L.marker([empresaLat, empresaLng], { draggable: true }).addTo(mapaEmpresaObj)
+            .bindPopup('Arrastra este marcador hasta la puerta del paradero')
+            .openPopup();
+
+          marcadorEmpresaObj.on('dragend', () => {
+            const pos = marcadorEmpresaObj.getLatLng();
+            empresaLat = pos.lat;
+            empresaLng = pos.lng;
+            document.getElementById('textoCoordsEmpresa').textContent = `${empresaLat.toFixed(5)}, ${empresaLng.toFixed(5)}`;
+          });
+
+          mapaEmpresaObj.on('click', (e) => {
+            empresaLat = e.latlng.lat;
+            empresaLng = e.latlng.lng;
+            marcadorEmpresaObj.setLatLng([empresaLat, empresaLng]);
+            document.getElementById('textoCoordsEmpresa').textContent = `${empresaLat.toFixed(5)}, ${empresaLng.toFixed(5)}`;
+          });
+        } else {
+          mapaEmpresaObj.invalidateSize();
+        }
+      }, 150);
+    }
+
+    function actualizarProvincias() {
+      const reg = document.getElementById('newEmpRegion').value;
+      const provs = Object.keys(UBIGEO_PERU[reg] || {});
+      document.getElementById('newEmpProvincia').innerHTML = provs.map(p => `<option value="${p}">${p}</option>`).join('');
+      actualizarDistritos();
+    }
+
+    function actualizarDistritos() {
+      const reg = document.getElementById('newEmpRegion').value;
+      const prov = document.getElementById('newEmpProvincia').value;
+      const dists = (UBIGEO_PERU[reg] && UBIGEO_PERU[reg][prov]) || [];
+      document.getElementById('listaDistritosSugeridos').innerHTML = dists.map(d => `<option value="${d}">`).join('');
+      
+      // Actualizar automáticamente al primer distrito de la provincia elegida y centrar el mapa
+      const inputCiudad = document.getElementById('newEmpCiudad');
+      inputCiudad.value = dists.length > 0 ? dists[0] : '';
+      document.getElementById('newEmpDireccion').value = '';
+      centrarMapaEnLugar();
+    }
+
+    async function centrarMapaEnLugar() {
+      const pais = document.getElementById('newEmpPais').value;
+      const region = document.getElementById('newEmpRegion').value;
+      const provincia = document.getElementById('newEmpProvincia').value;
+      const ciudad = document.getElementById('newEmpCiudad').value.trim();
+      const direccion = document.getElementById('newEmpDireccion').value.trim();
+      if (!ciudad) return;
+
+      // Construir consultas de más específica (con calle/plaza) a más general (centro urbano del distrito)
+      const consultas = [];
+      if (direccion) {
+        consultas.push(`${direccion}, ${ciudad}, ${provincia}, ${region}, ${pais}`);
+      }
+      consultas.push(`${ciudad}, ${provincia}, ${region}, ${pais}`);
+      consultas.push(`${ciudad}, ${region}, ${pais}`);
+
+      for (const qText of consultas) {
+        try {
+          const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(qText)}&limit=5`);
+          const data = await res.json();
+          if (data && data.length > 0 && mapaEmpresaObj) {
+            // Priorizar nodos urbanos/pueblos/calles sobre polígonos gigantes de provincia
+            const mejor = data.find(item => item.type === 'town' || item.type === 'city' || item.type === 'village' || item.class === 'highway' || item.class === 'amenity') || data[0];
+            empresaLat = parseFloat(mejor.lat);
+            empresaLng = parseFloat(mejor.lon);
+            const zoomNivel = direccion ? 17 : 16;
+            mapaEmpresaObj.setView([empresaLat, empresaLng], zoomNivel);
+            marcadorEmpresaObj.setLatLng([empresaLat, empresaLng]);
+            document.getElementById('textoCoordsEmpresa').textContent = `${empresaLat.toFixed(5)}, ${empresaLng.toFixed(5)}`;
+            break;
+          }
+        } catch (e) { /* Intentar siguiente consulta */ }
+      }
+    }
+
+    function ubicarParaderoConGps() {
+      if (!navigator.geolocation) return alert('Tu dispositivo no soporta GPS.');
+      navigator.geolocation.getCurrentPosition((pos) => {
+        empresaLat = pos.coords.latitude;
+        empresaLng = pos.coords.longitude;
+        if (mapaEmpresaObj) {
+          mapaEmpresaObj.setView([empresaLat, empresaLng], 17);
+          marcadorEmpresaObj.setLatLng([empresaLat, empresaLng]);
+        }
+        document.getElementById('textoCoordsEmpresa').textContent = `${empresaLat.toFixed(5)}, ${empresaLng.toFixed(5)}`;
+      });
+    }
+
+    async function crearNuevaEmpresa() {
+      const nombre = document.getElementById('newEmpNombre').value.trim();
+      const ruc = document.getElementById('newEmpRuc').value.trim();
+      const pais = document.getElementById('newEmpPais').value;
+      const region = document.getElementById('newEmpRegion').value;
+      const provincia = document.getElementById('newEmpProvincia').value;
+      const ciudad_base = document.getElementById('newEmpCiudad').value.trim();
+      const direccion_paradero = document.getElementById('newEmpDireccion').value.trim();
+      const yape_numero = document.getElementById('newEmpYape').value.trim();
+
+      if (!nombre || !ciudad_base) return alert('Ingresa el nombre de la empresa y el distrito/pueblo base.');
+
+      const res = await fetch('/api/empresas', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          nombre, ruc, pais, region, provincia, ciudad_base,
+          direccion_paradero, lat_base: empresaLat, lng_base: empresaLng,
+          telefono_central: yape_numero, yape_numero
+        })
+      });
+
+      const data = await res.json();
+      if (!res.ok) return alert(data.error || 'Error registrando empresa');
+
+      alert(`✅ Empresa "${nombre}" registrada en ${ciudad_base} (${provincia}, ${region}).`);
+      document.getElementById('newEmpNombre').value = '';
+      document.getElementById('newEmpRuc').value = '';
+      document.getElementById('newEmpDireccion').value = '';
+      cargarCatalogo(true);
+    }
+
+    async function crearNuevaRuta() {
+      const empresa_id = Number(document.getElementById('cfgSelectEmpresa').value);
+      const origen = document.getElementById('newRutaOrigen').value.trim();
+      const destino = document.getElementById('newRutaDestino').value.trim();
+      const precio_asiento = document.getElementById('newRutaPrecio').value;
+      const duracion_estimada = document.getElementById('newRutaDuracion').value.trim();
+
+      const res = await fetch('/api/rutas', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ empresa_id, origen, destino, precio_asiento, duracion_estimada })
+      });
+      if (res.ok) {
+        alert('✅ Ruta registrada.');
+        document.getElementById('newRutaOrigen').value = '';
+        document.getElementById('newRutaDestino').value = '';
+        document.getElementById('newRutaPrecio').value = '';
+        cargarCatalogo(true);
+      }
+    }
+
+    async function crearNuevoConductor() {
+      const btn = document.getElementById('btnGuardarCond');
+      btn.disabled = true;
+      btn.textContent = 'Subiendo foto...';
+      try {
+        const foto_url = await subirImagenCloudinary('fileCondFoto');
+        const payload = {
+          empresa_id: Number(document.getElementById('cfgSelectEmpresa').value),
+          nombre_completo: document.getElementById('newCondNombre').value.trim(),
+          telefono: document.getElementById('newCondTel').value.trim(),
+          licencia_conducir: document.getElementById('newCondLic').value.trim(),
+          foto_url
+        };
+        const res = await fetch('/api/personal', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+
+        alert('✅ Conductor y foto registrados en Cloudinary.');
+        document.getElementById('newCondNombre').value = '';
+        document.getElementById('newCondTel').value = '';
+        document.getElementById('newCondLic').value = '';
+        document.getElementById('fileCondFoto').value = '';
+        cargarCatalogo(true);
+      } catch (e) {
+        alert(e.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Subir Foto y Guardar Conductor';
+      }
+    }
+
+    async function crearNuevoVehiculo() {
+      const btn = document.getElementById('btnGuardarVeh');
+      btn.disabled = true;
+      btn.textContent = 'Subiendo foto...';
+      try {
+        const foto_url = await subirImagenCloudinary('fileVehFoto');
+        const cap = Number(document.getElementById('newVehCapacidad').value);
+        const payload = {
+          empresa_id: Number(document.getElementById('cfgSelectEmpresa').value),
+          conductor_id: Number(document.getElementById('newVehConductor').value) || null,
+          placa: document.getElementById('newVehPlaca').value.trim(),
+          modelo: document.getElementById('newVehModelo').value.trim(),
+          tipo_carroceria: cap > 4 ? 'minivan' : 'sedan',
+          capacidad_asientos: cap,
+          foto_url
+        };
+        const res = await fetch('/api/vehiculos', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+
+        alert('✅ Vehículo y foto registrados en Cloudinary.');
+        document.getElementById('newVehPlaca').value = '';
+        document.getElementById('newVehModelo').value = '';
+        document.getElementById('fileVehFoto').value = '';
+        cargarCatalogo(true);
+      } catch (e) {
+        alert(e.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Subir Foto y Guardar Vehículo';
+      }
+    }
+
+    async function guardarConfigEmpresa() {
+      const empId = Number(document.getElementById('cfgSelectEmpresa').value);
+      const payload = {
+        permite_pago_ventanilla: document.getElementById('cfgPagoVentanilla').checked,
+        permite_pago_conductor: document.getElementById('cfgPagoConductor').checked,
+        cobra_comision_llenador: document.getElementById('cfgCobraLlenador').checked,
+        tipo_comision_llenador: document.getElementById('cfgTipoLlenador').value,
+        monto_comision_llenador: Number(document.getElementById('cfgMontoLlenador').value),
+        cobra_derecho_salida: document.getElementById('cfgCobraDerecho').checked,
+        monto_derecho_salida: Number(document.getElementById('cfgMontoDerecho').value)
+      };
+
+      if (!payload.permite_pago_ventanilla && !payload.permite_pago_conductor) {
+        return alert('Debes dejar activa al menos una opción de cobro.');
+      }
+
+      const res = await fetch(`/api/empresas/${empId}/configuracion`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      if (res.ok) {
+        alert('✅ Reglas de la empresa actualizadas en tiempo real.');
+        cargarCatalogo(true);
+        cargarSalidas();
+      }
+    }
+
+    async function abrirNuevoTurno() {
+      const payload = {
+        empresa_id: Number(document.getElementById('selectEmpresa').value),
+        ruta_id: Number(document.getElementById('selectRuta').value),
+        vehiculo_id: Number(document.getElementById('selectVehiculo').value)
+      };
+      await fetch('/api/salidas', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      cargarSalidas();
+    }
+
+    async function cargarDatosDemo() {
+      const res = await fetch('/api/seed-demo', { method: 'POST' });
+      const data = await res.json();
+      alert(data.mensaje);
+      cargarSalidas();
+      cargarCatalogo();
+    }
+
+    // Evitar que Chrome autocompleta el teléfono en el buscador de rutas
+    window.addEventListener('DOMContentLoaded', () => {
+      document.querySelectorAll('#vistaPasajero input[type="text"]').forEach((inp, idx) => {
+        inp.setAttribute('autocomplete', 'off');
+        inp.setAttribute('name', `filtro_ruta_viajaya_${idx}`);
+        if (/^\d{7,}$/.test(inp.value.trim())) inp.value = '';
+      });
+    });
+
+    function procesarCapturaYape(input) {
+      const file = input.files && input.files[0];
+      const preview = document.getElementById('previewCapturaYape');
+      const estado = document.getElementById('estadoComprobanteTexto');
+      if (!file) {
+        comprobanteYapeBase64 = null;
+        if (preview) preview.classList.add('hidden');
+        if (estado) estado.textContent = 'Sin archivo';
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          const maxW = 700;
+          const scale = img.width > maxW ? maxW / img.width : 1;
+          canvas.width = img.width * scale;
+          canvas.height = img.height * scale;
+          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+          comprobanteYapeBase64 = canvas.toDataURL('image/jpeg', 0.72);
+          if (preview) {
+            preview.src = comprobanteYapeBase64;
+            preview.classList.remove('hidden');
+          }
+          if (estado) estado.textContent = 'Captura lista ✓';
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    async function validarPagoReserva(reservaId, nuevoEstado) {
+      const res = await fetch(`/api/reservas/${reservaId}/pago`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ estado_pago: nuevoEstado })
+      });
+      if (res.ok) {
+        cargarSalidas();
+      } else {
+        const err = await res.json();
+        alert(err.error || 'No se pudo validar el pago');
+      }
+    }
+
+    function verComprobanteYape(dataUrl) {
+      const w = window.open('');
+      if (w) w.document.write(`<body style="margin:0;background:#0f172a;display:flex;align-items:center;justify-content:center;height:100vh;"><img src="${dataUrl}" style="max-width:95%;max-height:95%;border-radius:12px;"/></body>`);
+    }
+
+  async function cargarCajaDiaria() {
+      const selEmpresa = document.getElementById('cfgSelectEmpresa');
+      const inputFecha = document.getElementById('inputFechaCaja');
+      if (!selEmpresa || !selEmpresa.value) return;
+
+      if (inputFecha && !inputFecha.value) {
+        inputFecha.value = new Date().toLocaleDateString('en-CA');
+      }
+      const fecha = inputFecha ? inputFecha.value : new Date().toLocaleDateString('en-CA');
+
+      const res = await fetch(`/api/empresas/${selEmpresa.value}/caja-diaria?fecha=${fecha}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      const r = data.resumen || {};
+      const s = data.salidas || {};
+
+      document.getElementById('cajaTotalPasajes').textContent = r.total_pasajes || 0;
+      document.getElementById('cajaTotalVendido').textContent = `S/ ${Number(r.total_vendido || 0).toFixed(2)}`;
+      document.getElementById('cajaVentanillaOk').textContent = `S/ ${Number(r.recaudado_ventanilla || 0).toFixed(2)}`;
+      document.getElementById('cajaPendienteYape').textContent = `Pendiente: S/ ${Number(r.pendiente_yape || 0).toFixed(2)}`;
+      document.getElementById('cajaConductor').textContent = `S/ ${Number(r.cobro_conductor || 0).toFixed(2)}`;
+      document.getElementById('cajaDigitalTotal').textContent = `Yape/Plin: S/ ${Number(r.total_digital || 0).toFixed(2)}`;
+      document.getElementById('cajaDerechosSalida').textContent = `S/ ${Number(s.total_derecho_salida || 0).toFixed(2)}`;
+      document.getElementById('cajaComisionLlenador').textContent = `Llenador: S/ ${Number(s.total_comision_llenador || 0).toFixed(2)}`;
+
+      const lista = document.getElementById('listaMovimientosCaja');
+      const movs = data.movimientos || [];
+      if (movs.length === 0) {
+        lista.innerHTML = `<p class="text-xs text-slate-400 py-2">No hay pasajes registrados en esta fecha (${fecha}).</p>`;
+        return;
+      }
+
+      lista.innerHTML = movs.map(m => `
+        <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs">
+          <div>
+            <span class="font-mono text-[11px] text-slate-500">${m.hora}</span>
+            <strong class="ml-1.5 text-slate-800">${m.nombre_pasajero}</strong>
+            <span class="text-slate-500 ml-1">(Asiento #${m.numero_asiento} • ${m.origen} &rarr; ${m.destino} • ${m.placa})</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="uppercase text-[10px] font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-700">${m.receptor_pago} / ${m.metodo_pago}</span>
+            <span class="text-[10px] font-bold px-2 py-0.5 rounded ${m.estado_pago === 'confirmado' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
+              ${m.estado_pago.toUpperCase()}
+            </span>
+            <strong class="text-slate-900">S/ ${Number(m.monto).toFixed(2)}</strong>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    // Cargar caja automáticamente cuando se cambia de empresa en el panel admin
+    const origCargarFormConfig = window.cargarFormConfigEmpresa;
+    if (typeof origCargarFormConfig === 'function') {
+      window.cargarFormConfigEmpresa = async function(...args) {
+        await origCargarFormConfig.apply(this, args);
+        cargarCajaDiaria();
+      };
+    }
+  
+  </script>
+</body>
+</html>
